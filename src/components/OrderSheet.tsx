@@ -6,8 +6,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import WebApp from '@twa-dev/sdk'
 import { Check, Info, X } from 'lucide-react'
+import { WebApp } from '../lib/telegram'
 import { dictionary } from '../locales/dictionary'
 import {
   cn,

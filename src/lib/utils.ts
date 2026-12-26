@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import WebApp from '@twa-dev/sdk'
+import { WebApp } from './telegram'
 import type { Quote } from '../types/market'
 
 export const MU_PER_POINT = 1000

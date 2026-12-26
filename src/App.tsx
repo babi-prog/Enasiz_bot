@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import WebApp from '@twa-dev/sdk'
 import { Check, Info } from 'lucide-react'
 import { Header } from './components/Header'
 import { MarketCard } from './components/MarketCard'
@@ -7,6 +6,7 @@ import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
 import { MARKETS } from './data/markets'
 import { dictionary, type DictKey } from './locales/dictionary'
+import { WebApp } from './lib/telegram'
 import { cn, formatInt, haptic, WELCOME_GRANT_MU } from './lib/utils'
 import type { Category, Lang, Market, Position, Quote, Side } from './types/market'
 
