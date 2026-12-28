@@ -181,6 +181,135 @@ def test_mint(tmp_path) -> None:
     assert invariants.check(db) == []
 
 
+def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> None:
+    """Mint YES/NO at 600/400, resell YES at 900, VOID: conserve mu, no negative accounts."""
+    db = _db(tmp_path)
+    mid = _market(db)
+    # Disclosed system/bot account: exists but never trades in this scenario.
+    bot_id = mm_bot.ensure_bot_account(db)
+    a = _acct(db, 3101)
+    b = _acct(db, 3102)
+    c = _acct(db, 3103)
+    total_deposits = 4 * 1_000_000
+
+    def _collateral() -> int:
+        conn = connect(db)
+        try:
+            return int(
+                conn.execute(
+                    "SELECT collateral_mu FROM markets WHERE id = ?", (mid,)
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
+
+    def _assert_no_negative_accounts() -> tuple[int, int]:
+        conn = connect(db)
+        try:
+            negative = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM accounts WHERE balance_mu < 0"
+                ).fetchone()[0]
+            )
+            bot_negative = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM accounts WHERE is_bot = 1 AND balance_mu < 0"
+                ).fetchone()[0]
+            )
+            total = int(
+                conn.execute("SELECT COALESCE(SUM(balance_mu), 0) FROM accounts").fetchone()[0]
+            )
+            bot_balance = int(
+                conn.execute(
+                    "SELECT balance_mu FROM accounts WHERE id = ?", (bot_id,)
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
+        assert negative == 0
+        assert bot_negative == 0
+        assert bot_balance >= 0
+        return total, bot_balance
+
+    assert _assert_no_negative_accounts() == (total_deposits, 1_000_000)
+
+    # Maker A bids YES at 600 (reserves 6,000); B buys NO at 400 -> MINT at yes 600.
+    r_yes = _place(db, a, mid, "a-buy-yes-600", "YES", "BUY", 600, 10)
+    assert r_yes["order"]["status"] == "OPEN"
+    r_no = _place(db, b, mid, "b-buy-no-400", "NO", "BUY", 400, 10)
+    assert [f["type"] for f in r_no["fills"]] == ["MINT"]
+    assert r_no["fills"][0]["yes_price_mu"] == 600
+    assert _bal(db, a) == 994_000  # paid 6,000
+    assert _bal(db, b) == 996_000  # paid 4,000
+    assert _bal(db, c) == 1_000_000
+    assert _pos(db, a, mid) == (10, 0, 0, 0)
+    assert _pos(db, b, mid) == (0, 10, 0, 0)
+    assert _collateral() == 10_000
+    total, bot_balance = _assert_no_negative_accounts()
+    assert total + _collateral() == total_deposits
+    assert bot_balance == 1_000_000
+
+    # A resells all 10 YES at 900 to C -> TRANSFER at 900 (collateral stays 10,000).
+    r_sell = _place(db, a, mid, "a-sell-yes-900", "YES", "SELL", 900, 10)
+    assert r_sell["order"]["status"] == "OPEN"
+    r_buy = _place(db, c, mid, "c-buy-yes-900", "YES", "BUY", 900, 10)
+    assert [f["type"] for f in r_buy["fills"]] == ["TRANSFER"]
+    assert r_buy["fills"][0]["yes_price_mu"] == 900
+    assert _bal(db, a) == 1_003_000  # 994,000 + 9,000 proceeds
+    assert _bal(db, b) == 996_000
+    assert _bal(db, c) == 991_000  # 1,000,000 - 9,000
+    assert _pos(db, a, mid) == (0, 0, 0, 0)
+    assert _pos(db, b, mid) == (0, 10, 0, 0)
+    assert _pos(db, c, mid) == (10, 0, 0, 0)
+    assert _collateral() == 10_000
+    total, bot_balance = _assert_no_negative_accounts()
+    assert total + _collateral() == total_deposits
+    assert bot_balance == 1_000_000
+
+    # VOID pays 500 per share to the current YES holder (C) and NO holder (B).
+    resolved = _resolve(db, mid, "VOID")
+    assert resolved["resolved"] is True
+    assert resolved["total_settled_mu"] == 10_000
+    settlements = sorted(
+        (s["account_id"], s["amount_mu"]) for s in resolved["settlements"]
+    )
+    assert settlements == sorted([(b, 5_000), (c, 5_000)])
+    assert _bal(db, a) == 1_003_000
+    assert _bal(db, b) == 1_001_000  # 996,000 + 5,000
+    assert _bal(db, c) == 996_000  # 991,000 + 5,000
+    assert _pos(db, a, mid) == (0, 0, 0, 0)
+    assert _pos(db, b, mid) == (0, 0, 0, 0)
+    assert _pos(db, c, mid) == (0, 0, 0, 0)
+    assert _collateral() == 0
+
+    total, bot_balance = _assert_no_negative_accounts()
+    assert total == total_deposits  # all 4,000,000 mu conserved across accounts
+    assert bot_balance == 1_000_000  # system account untouched, never negative
+
+    conn = connect(db)
+    try:
+        market_row = conn.execute(
+            "SELECT status, resolution, collateral_mu FROM markets WHERE id = ?", (mid,)
+        ).fetchone()
+        assert tuple(market_row) == ("VOID", "VOID", 0)
+        assert (
+            conn.execute(
+                "SELECT COALESCE(SUM(delta_mu), 0) FROM ledger_entries"
+            ).fetchone()[0]
+            == total_deposits
+        )
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM ledger_entries WHERE kind IN "
+                "('GRANT','DEMO_DEPOSIT','DRIP')"
+            ).fetchone()[0]
+            == 4
+        )
+    finally:
+        conn.close()
+    assert invariants.check(db) == []
+
+
 def test_transfer_with_price_improvement(tmp_path) -> None:
     db = _db(tmp_path)
     mid = _market(db)

@@ -28,7 +28,11 @@ def create_app(
         init_schema(cfg.db_path)
         init_markets_schema(cfg.db_path)
 
-        matcher = Matcher(cfg.db_path, mm_bot_id=None)
+        matcher = Matcher(
+            cfg.db_path,
+            mm_bot_id=None,
+            writer_mode=cfg.matcher_writer_mode,
+        )
         app.state.matcher = matcher
         if mm_enabled:
             from . import mm_bot

@@ -10,6 +10,7 @@ from pathlib import Path
 _TRUE = {"1", "true", "yes", "on"}
 
 SYNCHRONOUS_MODES = ("FULL", "NORMAL")
+WRITER_MODES = ("long-lived", "per-tx")
 
 
 def parse_synchronous(raw: str | None) -> str:
@@ -17,6 +18,14 @@ def parse_synchronous(raw: str | None) -> str:
     value = (raw or "").strip().upper() or "FULL"
     if value not in SYNCHRONOUS_MODES:
         raise ValueError("SQLITE_SYNCHRONOUS must be FULL or NORMAL")
+    return value
+
+
+def parse_writer_mode(raw: str | None) -> str:
+    """Return the matcher writer mode (long-lived default; per-tx for comparison only)."""
+    value = (raw or "").strip().lower() or "long-lived"
+    if value not in WRITER_MODES:
+        raise ValueError("MATCHER_WRITER_MODE must be long-lived or per-tx")
     return value
 
 
@@ -51,6 +60,7 @@ class Settings:
     admin_key: str
     debug_metrics: bool
     sqlite_synchronous: str = "FULL"
+    matcher_writer_mode: str = "long-lived"
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:
@@ -65,6 +75,7 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         admin_key=os.environ.get("ADMIN_KEY", ""),
         debug_metrics=_flag("DEBUG_METRICS", False),
         sqlite_synchronous=parse_synchronous(os.environ.get("SQLITE_SYNCHRONOUS")),
+        matcher_writer_mode=parse_writer_mode(os.environ.get("MATCHER_WRITER_MODE")),
     )
 
 

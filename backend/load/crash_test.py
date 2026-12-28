@@ -54,6 +54,78 @@ def _market_body() -> dict[str, str]:
     }
 
 
+def _acked_db_state_before_retry(
+    db_path: str, acked: dict[str, dict[str, object]]
+) -> dict[str, object]:
+    """Verify every acknowledged order is fully persisted before any retry is sent."""
+    conn = sqlite3.connect(db_path, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    present = 0
+    missing: list[str] = []
+    mismatched: list[str] = []
+    try:
+        for cid in sorted(acked):
+            rec = acked[cid]
+            payload = rec["payload"]
+            response = rec["response"]
+            rows = conn.execute(
+                "SELECT * FROM orders WHERE account_id = ? AND client_order_id = ?",
+                (payload["account_id"], cid),
+            ).fetchall()
+            if len(rows) != 1:
+                missing.append(cid)
+                continue
+            row = rows[0]
+            ok = True
+            expected_order = response.get("order", {})
+            assert isinstance(expected_order, dict)
+            # Immutable identity fields must match; remaining/reserved_mu/status may have
+            # legitimately changed after the ack due to later fills or cancels.
+            for key in (
+                "id",
+                "account_id",
+                "market_id",
+                "client_order_id",
+                "outcome",
+                "action",
+                "price_mu",
+                "qty",
+                "seq",
+            ):
+                if key in expected_order and row[key] != expected_order[key]:
+                    ok = False
+                    break
+            try:
+                stored_result = json.loads(row["result_json"])
+            except (TypeError, ValueError):
+                stored_result = None
+            if stored_result != response:
+                ok = False
+            reserve = conn.execute(
+                "SELECT account_id, delta_mu, kind FROM ledger_entries WHERE ref = ?",
+                (f"reserve:{row['id']}",),
+            ).fetchall()
+            expected_reserve = (
+                payload["account_id"],
+                -int(payload["price_mu"]) * int(payload["qty"]),
+                "ORDER_RESERVE",
+            )
+            if [tuple(r) for r in reserve] != [expected_reserve]:
+                ok = False
+            if ok:
+                present += 1
+            else:
+                mismatched.append(cid)
+    finally:
+        conn.close()
+    return {
+        "checked": len(acked),
+        "present": present,
+        "missing": missing,
+        "mismatched": mismatched,
+    }
+
+
 def run_crash(args: argparse.Namespace) -> dict[str, object]:
     tmpdir = tempfile.mkdtemp(prefix="enasiz-crash-")
     db_path = os.path.abspath(args.db or os.path.join(tmpdir, "crash.db"))
@@ -151,6 +223,16 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
         "client_observed": dict(sorted(response_counts.items())),
         "exit_code": proc.returncode,
     }
+
+    # ---- Invariant gate BEFORE any retry: every acknowledged order must already be
+    # durably present in SQLite (order row + stored result + reserve entry).
+    pre_retry = _acked_db_state_before_retry(db_path, acked)
+    if pre_retry["missing"] or pre_retry["mismatched"]:
+        raise AssertionError(
+            "acknowledged orders not fully persisted before retry: "
+            f"missing={pre_retry['missing'][:5]} "
+            f"mismatched={pre_retry['mismatched'][:5]}"
+        )
 
     # ---- Restart on the same DB (fresh process, same port family).
     port2 = free_port()
@@ -352,6 +434,10 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
         },
         "crash": crash_snapshot,
         "recovery": {
+            "acked_checked_in_db_before_retry": pre_retry["checked"],
+            "acked_present_in_db_before_retry": pre_retry["present"],
+            "acked_missing_in_db_before_retry": pre_retry["missing"][:5],
+            "acked_mismatched_in_db_before_retry": pre_retry["mismatched"][:5],
             "retried_attempts": len(attempts),
             "retry_200": retry_ok,
             "retry_failures": retry_failures[:5],

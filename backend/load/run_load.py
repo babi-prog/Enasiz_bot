@@ -72,7 +72,11 @@ def sign_init_data(telegram_id: int, bot_token: str = BOT_TOKEN) -> str:
 
 
 def start_server(
-    db_path: str, port: int, log_path: str, synchronous: str = "FULL"
+    db_path: str,
+    port: int,
+    log_path: str,
+    synchronous: str = "FULL",
+    writer_mode: str = "long-lived",
 ) -> subprocess.Popen:
     env = os.environ.copy()
     env.update(
@@ -87,6 +91,7 @@ def start_server(
             "ADMIN_KEY": ADMIN_KEY,
             "DEBUG_METRICS": "true",
             "SQLITE_SYNCHRONOUS": synchronous,
+            "MATCHER_WRITER_MODE": writer_mode,
             "PYTHONPATH": str(BACKEND_DIR),
         }
     )
@@ -198,7 +203,13 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
     port = args.port or free_port()
     base_url = f"http://127.0.0.1:{port}"
 
-    proc = start_server(db_path, port, log_path, synchronous=args.sync_mode)
+    proc = start_server(
+        db_path,
+        port,
+        log_path,
+        synchronous=args.sync_mode,
+        writer_mode=args.writer_mode,
+    )
     try:
         wait_health(base_url, proc)
         with httpx.Client(base_url=base_url, timeout=10.0) as admin:
@@ -338,6 +349,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
     place_200 = status_by_kind.get("place", Counter()).get("200", 0)
     cancel_200 = status_by_kind.get("cancel", Counter()).get("200", 0)
     reported_sync = metrics_after["db"]["synchronous"]
+    reported_writer_mode = metrics_after["matcher"]["writer"]["mode"]
     timing_window = {
         "note": (
             "avg_ms is from counter deltas over the traffic window; "
@@ -353,11 +365,17 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
         "db_tx_open_ms": _window_delta(
             metrics_before["db"]["tx_open_ms"], metrics_after["db"]["tx_open_ms"]
         ),
+        "db_tx_begin_ms": _window_delta(
+            metrics_before["db"]["tx_begin_ms"], metrics_after["db"]["tx_begin_ms"]
+        ),
         "db_tx_exec_ms": _window_delta(
             metrics_before["db"]["tx_exec_ms"], metrics_after["db"]["tx_exec_ms"]
         ),
         "db_tx_commit_ms": _window_delta(
             metrics_before["db"]["tx_commit_ms"], metrics_after["db"]["tx_commit_ms"]
+        ),
+        "db_tx_close_ms": _window_delta(
+            metrics_before["db"]["tx_close_ms"], metrics_after["db"]["tx_close_ms"]
         ),
         "db_tx_total_ms": _window_delta(
             metrics_before["db"]["tx_total_ms"], metrics_after["db"]["tx_total_ms"]
@@ -371,6 +389,8 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
             "seed": args.seed,
             "sqlite_synchronous_requested": args.sync_mode,
             "sync_mode": reported_sync,
+            "writer_mode_requested": args.writer_mode,
+            "writer_mode": reported_writer_mode,
             "journal_mode": checks["journal_mode"],
             "server": "uvicorn --workers 1 (single asyncio.Queue + single matcher worker)",
         },
@@ -417,6 +437,8 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
         and all(int(code) < 500 for code in flat_statuses)
         and reported_sync == args.sync_mode
         and metrics_before["db"]["synchronous"] == args.sync_mode
+        and reported_writer_mode == args.writer_mode
+        and metrics_before["matcher"]["writer"]["mode"] == args.writer_mode
     )
     summary["ok"] = ok
     return summary
@@ -432,6 +454,12 @@ def main() -> int:
         choices=("FULL", "NORMAL"),
         default="FULL",
         help="SQLite synchronous mode passed to the server via SQLITE_SYNCHRONOUS",
+    )
+    parser.add_argument(
+        "--writer-mode",
+        choices=("long-lived", "per-tx"),
+        default="long-lived",
+        help="matcher writer connection mode passed via MATCHER_WRITER_MODE",
     )
     parser.add_argument("--db", default=None, help="optional DB path (default: temp DB)")
     parser.add_argument("--port", type=int, default=0, help="optional port (default: free port)")

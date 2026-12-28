@@ -21,6 +21,9 @@ Environment variables (see `.env.example`):
 - `DEBUG_METRICS` - `true` to expose `/debug/metrics` (default `false`)
 - `SQLITE_SYNCHRONOUS` - SQLite `PRAGMA synchronous` mode: `FULL` (default) or `NORMAL`
   (experiment only; `NORMAL` may lose last committed transactions on OS crash/power loss)
+- `MATCHER_WRITER_MODE` - matcher SQLite writer connection: `long-lived` (default; one
+  reused connection owned by the single matcher worker, closed on shutdown) or `per-tx`
+  (comparison experiment only; opens/closes a connection for every command)
 
 ## Run
 

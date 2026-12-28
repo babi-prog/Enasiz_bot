@@ -7,7 +7,12 @@ from fastapi.testclient import TestClient
 
 from app import db, invariants
 from app.auth import issue_token
-from app.config import Settings, load_settings, parse_synchronous
+from app.config import (
+    Settings,
+    load_settings,
+    parse_synchronous,
+    parse_writer_mode,
+)
 from app.db import run_tx
 from app.ledger import create_account_tx
 from app.main import create_app
@@ -74,7 +79,14 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
             assert db_snapshot["busy_retries"] == 0
             assert db_snapshot["busy_failures"] == 0
             assert db_snapshot["synchronous"] == "FULL"
-            for key in ("tx_open_ms", "tx_exec_ms", "tx_commit_ms", "tx_total_ms"):
+            for key in (
+                "tx_open_ms",
+                "tx_begin_ms",
+                "tx_exec_ms",
+                "tx_commit_ms",
+                "tx_close_ms",
+                "tx_total_ms",
+            ):
                 _assert_timing_shape(db_snapshot[key], min_count=1)
             matcher = body["matcher"]
             assert set(matcher) == {
@@ -85,7 +97,9 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
                 "worker_alive",
                 "queue_wait_ms",
                 "exec_ms",
+                "writer",
             }
+            assert matcher["writer"]["mode"] == "long-lived"
             assert matcher["queue_maxsize"] == 1000
             assert matcher["worker_alive"] == 1
             assert matcher["queue_size"] == 0
@@ -168,6 +182,14 @@ def test_sqlite_synchronous_mode_env_and_pragma(tmp_path, monkeypatch) -> None:
         db.connect(db_file)
     with pytest.raises(ValueError):
         load_settings()
+
+    monkeypatch.delenv("SQLITE_SYNCHRONOUS", raising=False)
+    monkeypatch.delenv("MATCHER_WRITER_MODE", raising=False)
+    assert parse_writer_mode(None) == "long-lived"
+    assert parse_writer_mode("per-tx") == "per-tx"
+    assert load_settings().matcher_writer_mode == "long-lived"
+    with pytest.raises(ValueError):
+        parse_writer_mode("bogus")
 
 
 def test_read_routes_bypass_matcher_queue(tmp_path, monkeypatch) -> None:

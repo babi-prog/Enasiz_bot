@@ -22,21 +22,36 @@ Environment:
   (default) or `NORMAL`. Every connection applies the selected mode. Invalid values
   fail fast with `ValueError`. `app/config.py::Settings.sqlite_synchronous` exposes the
   parsed value; `/debug/metrics` reports `db.synchronous` as observed by the server.
+- `MATCHER_WRITER_MODE` env var selects the matcher writer connection: `long-lived`
+  (default; one reused connection owned by the single matcher worker) or `per-tx`
+  (comparison baseline; opens and closes a connection for every command). Invalid
+  values fail fast with `ValueError`. `/debug/metrics` reports
+  `matcher.writer.{mode,connected,closed,opens,closes,reopens,last_close_ms}`.
 - `/debug/metrics` now includes timing breakdowns (all milliseconds):
   - `matcher.queue_wait_ms`: enqueue -> worker start wait.
-  - `matcher.exec_ms`: worker execution of a queued command (`process_command` in the
-    worker thread, including its DB transaction).
-  - `db.tx_open_ms`: `connect()` + `BEGIN IMMEDIATE`/`BEGIN` (connection setup, pragmas,
-    begin).
+  - `matcher.exec_ms`: worker execution of a queued command (in the worker thread,
+    including its DB transaction).
+  - `db.tx_open_ms`: `connect()` (connection setup and pragmas).
+  - `db.tx_begin_ms`: `BEGIN IMMEDIATE`/`BEGIN`.
   - `db.tx_exec_ms`: time inside the transaction callback (`fn(conn)`).
   - `db.tx_commit_ms`: time inside `COMMIT` (includes WAL write + fsync under `FULL`; the
     measured commit/fsync component).
-  - `db.tx_total_ms`: whole `run_tx` call (open + exec + commit).
+  - `db.tx_close_ms`: time inside `conn.close()` (for the long-lived matcher writer each
+    transaction records `0.0` here because no close happens per transaction; the one
+    shutdown close is measured as `matcher.writer.last_close_ms`).
+  - `db.tx_total_ms`: whole transaction call (open + begin + exec + commit + close).
   Each entry has `count`, `sum_ms`, `avg_ms`, `max_ms` (cumulative since process start).
   `load/run_load.py` snapshots before/after the traffic window and reports window means
   from counter deltas in `timing_window` (`max_ms_lifetime` is cumulative).
 - `load/run_load.py --sync-mode FULL|NORMAL` passes the mode to the server subprocess
-  and verifies the server-reported mode matches.
+  and verifies the server-reported mode matches; `--writer-mode long-lived|per-tx` does
+  the same for the matcher writer and is verified in `summary.config`/`ok`.
+
+The FULL vs NORMAL section below was recorded at commit `33a9c63`, before
+`tx_begin_ms`/`tx_close_ms` and the long-lived writer existed; its raw outputs are left
+verbatim. In that older output `tx_open_ms` also included `BEGIN`, and `tx_total_ms`
+did not include connection close. The follow-up section later in this file uses the
+current definitions above.
 
 ## Durability tradeoff (stated plainly)
 
@@ -598,6 +613,255 @@ same DB and retried every attempted `client_order_id`.
 }
 ```
 
+## Follow-up experiment (same machine, 2026-12-28)
+
+### 1. Connection close timing and one long-lived matcher writer
+
+Changes:
+
+- `db.run_tx` / `WriterConnection` now time `tx_close_ms` (`conn.close()`) separately and
+  report `tx_open_ms` (connect + pragmas) separately from `tx_begin_ms` (`BEGIN`), with
+  `tx_total_ms` including close.
+- The single matcher worker now owns one `WriterConnection` (`MATCHER_WRITER_MODE=long-lived`,
+  the default). It is created with `check_same_thread=False` and a lock serializes
+  transactions, so it is safe across threads; every error rolls the transaction back
+  before propagating; a closed/broken connection is discarded and reopened once; and
+  `Matcher.stop()` (FastAPI lifespan shutdown) closes it. `per-tx` keeps the old
+  fresh-connection-per-command behavior for comparison only. `FULL` stays the default
+  synchronous mode.
+- Covered by `tests/test_writer_connection.py`: reuse of one connection across four
+  threads, rollback after callback errors, reopen after an externally closed handle,
+  shutdown close observed through the real app lifespan, and `per-tx` baseline behavior.
+
+Measurement: 8 interleaved pairs (per-tx, then long-lived, repeated 8 times), same
+command each run:
+
+```powershell
+.\.venv\Scripts\python.exe load\run_load.py --sync-mode FULL --writer-mode per-tx --duration 10 --workers 16 --seed 42
+.\.venv\Scripts\python.exe load\run_load.py --sync-mode FULL --writer-mode long-lived --duration 10 --workers 16 --seed 42
+```
+
+All 16 runs: `ok=true`, all HTTP responses `200` (0 transport errors), `integrity_check=ok`,
+`journal_mode=wal`, 0 invariant problems, `busy_retries=0`/`busy_failures=0`. Writer
+stats confirmed the mode: every long-lived run had `connected=1, opens=1, reopens=0`;
+every per-tx run had `connected=0, opens=0` for the matcher writer (its tx used fresh
+connections counted in `db.tx_close_ms`). In long-lived mode the non-zero `tx_open_ms` /
+`tx_close_ms` averages are from read routes, which still open/close one read-only
+connection per request; matcher writer transactions record `open_ms=0` (after the one
+initial open) and `close_ms=0` by construction, and the single handle close is measured
+at shutdown (`last_close_ms`).
+
+Medians across the 8 runs per mode (range in parentheses):
+
+| Metric | Before: per-tx (n=8) | After: long-lived (n=8) |
+|---|---|---|
+| Requests/s | 34.95 (29.0 - 48.8) | 120.25 (100.6 - 160.5) |
+| Orders placed/s (`200` calls) | 25.7 (21.3 - 35.1) | 86.55 (72.4 - 117.1) |
+| Total requests | 366.5 (304 - 502) | 1220 (1021 - 1620) |
+| Orders placed | 270 (223 - 361) | 878.5 (735 - 1182) |
+| Fills | 155 (128 - 196) | 533.5 (438 - 734) |
+| HTTP latency p50 ms | 488.065 (340.48 - 613.23) | 135.075 (96.93 - 173.4) |
+| HTTP latency p95 ms | 655.795 (525.86 - 805.48) | 201.005 (162.23 - 257.46) |
+| HTTP latency p99 ms | 810.335 (649.56 - 1199.0) | 264.405 (193.44 - 439.16) |
+| Queue wait avg ms | 480.576 (358.114 - 581.024) | 132.748 (100.108 - 159.436) |
+| Matcher exec avg ms | 24.989 (18.516 - 30.554) | 7.255 (5.367 - 8.678) |
+| DB tx open avg ms | 10.546 (8.253 - 12.932) | 3.812 (2.97 - 4.724) |
+| DB tx begin avg ms | 0.567 (0.374 - 0.696) | 1.972 (1.444 - 3.556) |
+| DB tx exec avg ms | 2.07 (1.488 - 2.809) | 3.542 (2.71 - 4.434) |
+| DB tx commit avg ms | 4.329 (3.551 - 5.016) | 1.695 (1.292 - 2.002) |
+| DB tx close avg ms | 4.8 (3.028 - 5.981) | 0.107 (0.078 - 0.149) |
+| DB tx total avg ms | 22.548 (16.933 - 27.155) | 11.297 (8.503 - 14.529) |
+| Invariant problems / integrity | 0 / ok in all 8 | 0 / ok in all 8 |
+
+Observed effect: reusing one writer connection removed the per-command connection
+open/close cost from the matcher command path (matcher exec avg 24.989 -> 7.255 ms;
+per-tx close alone averaged 4.8 ms), raising median request throughput 34.95 -> 120.25
+req/s and orders/s 25.7 -> 86.55 on this same machine, with clean invariants in all
+runs. The remaining latency is mostly queue wait behind the single worker (132.748 ms
+median avg).
+
+Per-run values (all 16 runs):
+
+| Run | req/s | orders/s | fills | p50 ms | p95 ms | p99 ms | queue avg ms | matcher exec avg ms | tx open avg | tx begin avg | tx exec avg | commit avg | close avg | tx total avg | writer opens/reopens | invariant problems | integrity |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| per-tx #1 | 32.2 | 23.6 | 144 | 517.46 | 805.48 | 908.2 | 521.236 | 27.151 | 11.281 | 0.696 | 2.136 | 5.016 | 5.471 | 24.605 | 0/0 | 0 | ok |
+| long-lived #1 | 100.6 | 72.4 | 438 | 173.4 | 243.04 | 275.57 | 159.436 | 8.678 | 4.724 | 3.214 | 4.434 | 2.002 | 0.149 | 14.529 | 1/0 | 0 | ok |
+| per-tx #2 | 29.0 | 21.3 | 128 | 613.23 | 798.38 | 851.36 | 581.024 | 30.554 | 12.932 | 0.582 | 2.809 | 4.845 | 5.981 | 27.155 | 0/0 | 0 | ok |
+| long-lived #2 | 153.3 | 111.8 | 700 | 96.93 | 180.0 | 439.16 | 102.749 | 5.627 | 3.622 | 1.497 | 2.825 | 1.43 | 0.078 | 9.456 | 1/0 | 0 | ok |
+| per-tx #3 | 44.0 | 31.7 | 195 | 349.31 | 599.81 | 1199.0 | 392.951 | 20.045 | 8.397 | 0.471 | 1.659 | 3.551 | 4.092 | 18.174 | 0/0 | 0 | ok |
+| long-lived #3 | 116.8 | 84.4 | 514 | 133.23 | 217.42 | 369.45 | 136.049 | 7.423 | 4.272 | 2.275 | 3.611 | 1.87 | 0.129 | 12.162 | 1/0 | 0 | ok |
+| per-tx #4 | 35.9 | 26.3 | 159 | 482.36 | 623.43 | 649.56 | 470.857 | 24.643 | 10.309 | 0.554 | 2.083 | 4.281 | 4.933 | 22.164 | 0/0 | 0 | ok |
+| long-lived #4 | 120.8 | 87.0 | 541 | 136.92 | 205.39 | 253.24 | 131.43 | 7.221 | 4.493 | 1.686 | 3.472 | 1.637 | 0.102 | 11.395 | 1/0 | 0 | ok |
+| per-tx #5 | 33.9 | 24.9 | 151 | 539.2 | 651.32 | 677.89 | 495.763 | 25.677 | 11.448 | 0.621 | 2.094 | 4.378 | 4.668 | 23.215 | 0/0 | 0 | ok |
+| long-lived #5 | 160.5 | 117.1 | 734 | 99.75 | 162.23 | 193.44 | 100.108 | 5.367 | 2.97 | 1.444 | 2.71 | 1.297 | 0.079 | 8.503 | 1/0 | 0 | ok |
+| per-tx #6 | 39.4 | 28.4 | 172 | 423.02 | 660.27 | 769.31 | 432.623 | 22.463 | 9.701 | 0.452 | 2.056 | 3.931 | 4.118 | 20.262 | 0/0 | 0 | ok |
+| long-lived #6 | 155.4 | 113.4 | 701 | 100.66 | 169.29 | 216.0 | 102.466 | 5.516 | 3.277 | 1.804 | 2.841 | 1.292 | 0.101 | 9.318 | 1/0 | 0 | ok |
+| per-tx #7 | 48.8 | 35.1 | 196 | 340.48 | 525.86 | 661.08 | 358.114 | 18.516 | 8.253 | 0.374 | 1.488 | 3.786 | 3.028 | 16.933 | 0/0 | 0 | ok |
+| long-lived #7 | 119.7 | 86.1 | 526 | 138.08 | 196.62 | 217.88 | 134.066 | 7.289 | 3.554 | 2.14 | 3.638 | 1.752 | 0.112 | 11.2 | 1/0 | 0 | ok |
+| per-tx #8 | 34.0 | 25.1 | 151 | 493.77 | 718.46 | 907.83 | 490.294 | 25.335 | 10.782 | 0.58 | 2.027 | 4.4 | 5.135 | 22.932 | 0/0 | 0 | ok |
+| long-lived #8 | 105.0 | 75.9 | 457 | 147.6 | 257.46 | 305.9 | 152.895 | 8.317 | 4.001 | 3.556 | 4.193 | 1.884 | 0.137 | 13.777 | 1/0 | 0 | ok |
+
+In long-lived runs `opens=1, reopens=0` is the matcher writer; in per-tx runs
+`opens=0` is the matcher writer (no long-lived handle). Close timings in long-lived
+runs cover read-route connections.
+
+### 2. Accounting scenario: mint YES/NO at 600/400, resell YES at 900, VOID
+
+Observed on current code before adding the permanent test (and reproduced in the new
+test `tests/test_markets.py::test_mint_resell_void_conserves_mu_no_negative_system_accounts`):
+
+- Accounts: A, B, C each received the 1,000,000 mu welcome grant (3,000,000 total); the
+  bot ("system-like") account was also created with its normal 1,000,000 grant and did
+  not trade in this scenario (4,000,000 total in the permanent test).
+- A `BUY YES 600 x 10` -> `OPEN` (reserves 6,000 mu). Balances: A 994,000 / B 1,000,000 / C 1,000,000.
+- B `BUY NO 400 x 10` matches A -> `MINT` at YES price 600, qty 10. Collateral 10,000 mu.
+  A holds 10 YES, B holds 10 NO. Balances: A 994,000 / B 996,000 / C 1,000,000.
+- A `SELL YES 900 x 10` -> `OPEN`; C `BUY YES 900 x 10` matches -> `TRANSFER` at 900,
+  qty 10. Collateral stays 10,000 mu; A holds 0 YES, B holds 10 NO, C holds 10 YES.
+  Balances: A 1,003,000 / B 996,000 / C 991,000.
+- `VOID` resolution pays 500 per share: 5,000 mu to B and 5,000 mu to C (`total_settled_mu=10,000`);
+  collateral 10,000 -> 0. Final balances: A 1,003,000 / B 1,001,000 / C 996,000;
+  sum = 3,000,000 mu, equal to the sum of welcome grants. All positions zero, market
+  `status=VOID, resolution=VOID, collateral_mu=0`, ledger sum = 3,000,000 (4,000,000
+  including the untouched bot account in the test), 0 accounts with balance < 0
+  (including the bot account, which stayed at 1,000,000), `app.invariants.check(db) == []`.
+
+Conclusion: current behavior conserves mu exactly and leaves no system/bot account
+negative in this scenario; no accounting code was changed.
+
+### 3. Welcome grant and `/auth/renew` behavior (reported, not changed)
+
+Welcome grant, observed via three consecutive `POST /auth/telegram` calls for the same
+Telegram user (`telegram_id=777001`): all three returned `200` with `account_id=1`; the
+DB had exactly one account row (balance 1,000,000) and exactly one ledger entry
+(`GRANT` 1,000,000, ref `grant:1`). `create_account` inserts with
+`ON CONFLICT(telegram_id) DO NOTHING` and posts the grant only when a new row was
+created (`cur.rowcount == 1`), with the unique ref `grant:{account_id}`. So a new user
+gets 1,000,000 mu exactly once.
+
+`/auth/renew`:
+
+- Expired token -> `401 {"detail":"invalid or expired token"}` (PyJWT verifies `exp`).
+  Missing bearer -> `401 {"detail":"missing bearer token"}`; garbage token -> `401
+  {"detail":"invalid or expired token"}`.
+- Valid token -> `200` with a new token and `expires_in: 900` (15 minutes from renewal).
+  There is **no absolute session cap or renewal-count limit**: a 14-minute-old token
+  renewed to a token whose `exp - original_iat` was 1740 s (> the 900 s default TTL),
+  and four consecutive renewals 1 s apart each extended the session to 901, 902, 903,
+  904 s after the original issue time. A session can be extended indefinitely by
+  renewing before expiry.
+- Neither the grant logic nor `/auth/renew` was changed, per instruction; existing
+  behavior is reported above.
+
+### 4. Crash test with pre-retry persistence gate (20 randomized runs)
+
+`load/crash_test.py` now checks the database **after the kill and before any retry is
+sent** (and before the restarted server handles a retry). For every acknowledged
+`client_order_id` it asserts: exactly one `orders` row for `(account_id,
+client_order_id)`; immutable fields (`id`, `account_id`, `market_id`,
+`client_order_id`, `outcome`, `action`, `price_mu`, `qty`, `seq`) match the
+acknowledged response's order; stored `result_json` equals the acknowledged response
+JSON; and exactly one reserve ledger entry exists with ref `reserve:{order_id}`,
+account `account_id`, delta `-price_mu * qty`, kind `ORDER_RESERVE`. Any missing or
+mismatched acknowledged order raises `AssertionError` immediately, before restart or
+retry. The counts are also reported under `recovery.acked_checked_in_db_before_retry`,
+`acked_present_in_db_before_retry`, `acked_missing_in_db_before_retry` and
+`acked_mismatched_in_db_before_retry`.
+
+20 runs were executed with random kill times (uniform 0.5-1.9 s rounded to ms; seed
+101-120; `--workers 6`; default `FULL` synchronous mode and default long-lived matcher
+writer), for example:
+
+```powershell
+.\.venv\Scripts\python.exe load\crash_test.py --workers 6 --crash-after 0.682 --seed 101
+```
+
+Aggregate observed results (all 20 runs exited 0 with `ok=true` and `problems=[]`):
+
+| Check | Observed (20 runs) |
+|---|---|
+| Attempts recorded before kill | 3121 |
+| Acknowledged `200` before kill | 3001 |
+| In-flight cut by kill (`transport:ReadError`) | 120 (6 per run) |
+| Acknowledged orders checked in DB **before retry** | 3001 / 3001 present |
+| Missing / mismatched acknowledged orders before retry | 0 / 0 |
+| Retries after restart returning `200` | 3121 / 3121 |
+| Second retries identical to first retry | 3121 / 3121 |
+| Acknowledged responses replayed identically | 3001 / 3001 |
+| Duplicate `(account_id, client_order_id)` rows | 0 in all runs |
+| Missing order rows after all retries | 0 in all runs |
+| Orders without exactly one reserve entry | 0 in all runs |
+| Duplicate ledger refs | 0 in all runs |
+| Post-restart health/orders/cancel/resolve/book | all 200, `cancelled: true`, `resolved: true` |
+| `PRAGMA integrity_check` / `journal_mode` | `ok` / `wal` in all 20 runs |
+| Invariant problems | none (`[]`) in all 20 runs |
+
+The pre-retry gate passed in every run: every acknowledged order was already fully
+persisted (order row, exact response JSON, reserve entry) before any retry was issued.
+No invariant or assertion failed, so the stop condition was not triggered.
+
+| Run | crash after s | attempts | acked | acked present / checked pre-retry | retry 200 | replay exact match | duplicate ids | invariant problems | integrity |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.682 | 90 | 84 | 84 / 84 | 90 / 90 | 84 | 0 | 0 | ok |
+| 2 | 0.959 | 123 | 117 | 117 / 117 | 123 / 123 | 117 | 0 | 0 | ok |
+| 3 | 1.637 | 134 | 128 | 128 / 128 | 134 / 134 | 128 | 0 | 0 | ok |
+| 4 | 1.116 | 137 | 131 | 131 / 131 | 137 / 137 | 131 | 0 | 0 | ok |
+| 5 | 1.505 | 139 | 133 | 133 / 133 | 139 / 139 | 133 | 0 | 0 | ok |
+| 6 | 0.876 | 150 | 144 | 144 / 144 | 150 / 150 | 144 | 0 | 0 | ok |
+| 7 | 1.638 | 154 | 148 | 148 / 148 | 154 / 154 | 148 | 0 | 0 | ok |
+| 8 | 1.216 | 124 | 118 | 118 / 118 | 124 / 124 | 118 | 0 | 0 | ok |
+| 9 | 0.853 | 91 | 85 | 85 / 85 | 91 / 91 | 85 | 0 | 0 | ok |
+| 10 | 0.974 | 110 | 104 | 104 / 104 | 110 / 110 | 104 | 0 | 0 | ok |
+| 11 | 1.19 | 200 | 194 | 194 / 194 | 200 / 200 | 194 | 0 | 0 | ok |
+| 12 | 1.682 | 195 | 189 | 189 / 189 | 195 / 195 | 189 | 0 | 0 | ok |
+| 13 | 0.885 | 101 | 95 | 95 / 95 | 101 / 101 | 95 | 0 | 0 | ok |
+| 14 | 0.637 | 83 | 77 | 77 / 77 | 83 / 83 | 77 | 0 | 0 | ok |
+| 15 | 1.266 | 228 | 222 | 222 / 222 | 228 / 228 | 222 | 0 | 0 | ok |
+| 16 | 0.921 | 156 | 150 | 150 / 150 | 156 / 156 | 150 | 0 | 0 | ok |
+| 17 | 1.654 | 145 | 139 | 139 / 139 | 145 / 145 | 139 | 0 | 0 | ok |
+| 18 | 1.509 | 139 | 133 | 133 / 133 | 139 / 139 | 133 | 0 | 0 | ok |
+| 19 | 1.826 | 432 | 426 | 426 / 426 | 432 / 432 | 426 | 0 | 0 | ok |
+| 20 | 1.508 | 190 | 184 | 184 / 184 | 190 / 190 | 184 | 0 | 0 | ok |
+
+### 5. Host-stall evidence for the excluded run (FULL #2, 16 `ReadTimeout`s)
+
+The excluded run is the earlier FULL #2 (raw output saved as
+`$env:TEMP\enasiz_load_full_2.txt`; server dir `enasiz-load-581znjo0`), from the
+FULL/NORMAL comparison above. Observed facts:
+
+- Client side: `ok=false`, exit code 1; the nominal 10 s window took 16.501 s; 13 HTTP
+  `200` responses (9 place, 2 book, 2 portfolio, 0 cancel) and **16 transport
+  `ReadTimeout`s**; the 13 completed requests had p50 624.54 ms, p95 5332.84 ms,
+  p99=max 6478.32 ms.
+- Server side stayed up and answered metrics after the window: `worker_alive=1`,
+  `final_matcher.processed=13`, `queue_size=17`; `queue_wait_ms` count 14, avg
+  4522.165 ms, max 15486.648 ms; `exec_ms` count 13, avg 1432.744 ms, max 5785.67 ms;
+  `db_after`: `busy_retries=0`, `busy_failures=0`, tx open avg 360.375 ms / max
+  5690.503 ms, commit avg 203.518 ms / max 2858.269 ms, exec max 66.079 ms, tx total
+  avg 565.819 ms / max 5782.654 ms.
+- Server log: `server.log` exists but is **0 bytes**. Uvicorn ran at `--log-level
+  warning`; no warning, error, traceback or SQLite lock message was emitted.
+- Database after shutdown: `integrity_check=ok`, `journal_mode=wal`,
+  `invariant_problems=[]`; 15 orders, 7 trades, 37 ledger entries. Row timestamps show
+  market/bot setup at 09:56:23, account creation through 09:56:52, then user order/trade
+  activity only at 09:57:05-09:57:21, with multi-second gaps between individual
+  operations.
+- Context: this shared Windows laptop was under heavy background load (Code, browser,
+  Telegram, explorer processes observed earlier with high cumulative CPU and disk
+  samples).
+
+Why this is host-stall evidence: every layer of a normally sub-millisecond/ms path was
+stretched to seconds at the same time — client timeouts, matcher queue wait (up to ~15.5 s),
+worker execution (~5.8 s), SQLite connection open (~5.7 s), and commit/fsync (~2.9 s) —
+while the process stayed alive, SQLite reported zero busy retries/failures (so it is not
+lock contention), nothing was logged as an exception, and the resulting DB passed
+integrity and all invariants. That pattern is consistent with the whole host (or the
+server/client processes) being descheduled/stalled rather than an application error,
+lock wait, or corruption. Caveat: the 0-byte server log contains no positive host
+telemetry, so the exact stalling host process cannot be identified from these artifacts;
+the run was excluded from the median table only because of the client-observed
+`ReadTimeout`s and is shown in full above.
+
 ## Reproduce
 
 From `backend/`:
@@ -605,9 +869,13 @@ From `backend/`:
 ```powershell
 .\.venv\Scripts\python.exe load\run_load.py --sync-mode FULL --duration 10 --workers 16 --seed 42
 .\.venv\Scripts\python.exe load\run_load.py --sync-mode NORMAL --duration 10 --workers 16 --seed 42
+.\.venv\Scripts\python.exe load\run_load.py --sync-mode FULL --writer-mode per-tx --duration 10 --workers 16 --seed 42
+.\.venv\Scripts\python.exe load\run_load.py --sync-mode FULL --writer-mode long-lived --duration 10 --workers 16 --seed 42
 .\.venv\Scripts\python.exe load\crash_test.py --workers 6 --crash-after 1.5 --seed 99
 ```
 
-Both load modes are also smoke-tested in `tests/test_load_scripts.py`, and
-`SQLITE_SYNCHRONOUS`/timing metrics are tested in `tests/test_metrics.py`. `pytest` and
-`ruff` run clean on this commit (see commit gate output in the conversation).
+Load modes, writer modes, timing metrics and the crash pre-retry gate are smoke-tested in
+`tests/test_load_scripts.py`, `tests/test_metrics.py` and
+`tests/test_writer_connection.py`; the accounting scenario is
+`tests/test_markets.py::test_mint_resell_void_conserves_mu_no_negative_system_accounts`.
+`pytest` and `ruff` run clean on this commit (see commit gate output in the conversation).

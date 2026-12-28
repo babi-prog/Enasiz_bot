@@ -1,8 +1,10 @@
-"""SQLite access: one connection per operation, WAL, FULL sync (default), BEGIN IMMEDIATE.
+"""SQLite access: WAL, FULL sync (default), BEGIN IMMEDIATE.
 
-Money writes always run through ``run_tx`` which wraps the whole transaction in a
-retry loop (at most 3 retries on SQLITE_BUSY) and rolls back completely on any error.
-``SQLITE_SYNCHRONOUS`` can be set to ``NORMAL`` for comparison experiments only.
+Most operations use a fresh connection via ``run_tx``. The single matcher worker uses
+one thread-safe long-lived ``WriterConnection`` (reopened if broken, closed on shutdown).
+Money writes always run inside a transaction that rolls back completely on any error;
+SQLITE_BUSY retries the whole transaction (at most 3 retries). ``SQLITE_SYNCHRONOUS``
+can be set to ``NORMAL`` for comparison experiments only.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ T = TypeVar("T")
 _busy_lock = threading.Lock()
 _busy_retries = 0
 _busy_failures = 0
-_TX_TIMING_KEYS = ("open_ms", "exec_ms", "commit_ms", "total_ms")
+_TX_TIMING_KEYS = ("open_ms", "begin_ms", "exec_ms", "commit_ms", "close_ms", "total_ms")
 _tx_timings: dict[str, dict[str, float]] = {
     name: {"count": 0.0, "sum_ms": 0.0, "max_ms": 0.0} for name in _TX_TIMING_KEYS
 }
@@ -43,9 +45,14 @@ def record_busy_failure() -> None:
 
 
 def _record_tx_timings(
-    open_ms: float, exec_ms: float, commit_ms: float, total_ms: float
+    open_ms: float,
+    begin_ms: float,
+    exec_ms: float,
+    commit_ms: float,
+    close_ms: float,
+    total_ms: float,
 ) -> None:
-    values = (open_ms, exec_ms, commit_ms, total_ms)
+    values = (open_ms, begin_ms, exec_ms, commit_ms, close_ms, total_ms)
     with _busy_lock:
         for name, value in zip(_TX_TIMING_KEYS, values, strict=True):
             metric = _tx_timings[name]
@@ -76,8 +83,10 @@ def metrics_snapshot() -> dict[str, object]:
         "busy_failures": busy_failures,
         "synchronous": parse_synchronous(os.environ.get("SQLITE_SYNCHRONOUS")),
         "tx_open_ms": timings["open_ms"],
+        "tx_begin_ms": timings["begin_ms"],
         "tx_exec_ms": timings["exec_ms"],
         "tx_commit_ms": timings["commit_ms"],
+        "tx_close_ms": timings["close_ms"],
         "tx_total_ms": timings["total_ms"],
     }
 
@@ -113,10 +122,12 @@ def _apply_pragmas(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA busy_timeout=5000")
 
 
-def connect(db_path: str | None = None) -> sqlite3.Connection:
+def connect(db_path: str | None = None, *, check_same_thread: bool = True) -> sqlite3.Connection:
     """Open one connection with autocommit (isolation_level=None) and pragmas applied."""
     path = resolve_db_path(db_path)
-    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
+    conn = sqlite3.connect(
+        path, timeout=5.0, isolation_level=None, check_same_thread=check_same_thread
+    )
     conn.row_factory = sqlite3.Row
     try:
         _apply_pragmas(conn)
@@ -141,7 +152,11 @@ def run_tx(
     db_path: str | None = None,
     immediate: bool = True,
 ) -> T:
-    """Run ``fn(conn)`` inside one transaction, retrying the WHOLE thing on SQLITE_BUSY."""
+    """Run ``fn(conn)`` inside one transaction on a fresh connection (closed in all paths).
+
+    Retries the WHOLE thing on SQLITE_BUSY. Timings cover open (connect + pragmas),
+    begin (BEGIN), exec (fn), commit (COMMIT), close (handle close) and their total.
+    """
     path = resolve_db_path(db_path)
     retries = 0
     while True:
@@ -149,21 +164,30 @@ def run_tx(
         try:
             t0 = time.perf_counter()
             conn = connect(path)
+            t_open = time.perf_counter()
             conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
-            t1 = time.perf_counter()
+            t_begin = time.perf_counter()
             result = fn(conn)
-            t2 = time.perf_counter()
+            t_exec = time.perf_counter()
             commit_ms = 0.0
             if conn.in_transaction:
                 t_commit = time.perf_counter()
                 conn.execute("COMMIT")
                 commit_ms = (time.perf_counter() - t_commit) * 1000.0
-            t3 = time.perf_counter()
+            t_close_start = time.perf_counter()
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            t_close_end = time.perf_counter()
+            conn = None
             _record_tx_timings(
-                open_ms=(t1 - t0) * 1000.0,
-                exec_ms=(t2 - t1) * 1000.0,
+                open_ms=(t_open - t0) * 1000.0,
+                begin_ms=(t_begin - t_open) * 1000.0,
+                exec_ms=(t_exec - t_begin) * 1000.0,
                 commit_ms=commit_ms,
-                total_ms=(t3 - t0) * 1000.0,
+                close_ms=(t_close_end - t_close_start) * 1000.0,
+                total_ms=(t_close_end - t0) * 1000.0,
             )
             return result
         except sqlite3.OperationalError as exc:
@@ -184,6 +208,159 @@ def run_tx(
                     conn.close()
                 except sqlite3.Error:
                     pass
+
+
+def _is_broken_sqlite_error(exc: BaseException) -> bool:
+    if isinstance(exc, sqlite3.ProgrammingError):
+        return True
+    if isinstance(exc, sqlite3.OperationalError) and not is_busy_error(exc):
+        msg = str(exc).lower()
+        return any(
+            token in msg
+            for token in (
+                "disk i/o",
+                "malformed",
+                "not a database",
+                "readonly database",
+                "unable to open",
+                "closed",
+                "corrupt",
+            )
+        )
+    return False
+
+
+class WriterConnection:
+    """One long-lived writer connection, safe to call from multiple threads.
+
+    - A lock serializes transactions; the sqlite connection uses check_same_thread=False.
+    - Any error rolls the transaction back before propagating.
+    - If the connection is closed or broken it is discarded and reopened once.
+    - close() rolls back, closes and marks the object closed; run_tx then raises.
+    """
+
+    def __init__(self, db_path: str, *, name: str = "writer") -> None:
+        self.db_path = db_path
+        self.name = name
+        self._lock = threading.Lock()
+        self._conn: sqlite3.Connection | None = None
+        self._closed = False
+        self.opens = 0
+        self.closes = 0
+        self.reopens = 0
+        self.last_close_ms = 0.0
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
+    def connection(self) -> sqlite3.Connection | None:
+        return self._conn
+
+    def stats(self) -> dict[str, object]:
+        return {
+            "name": self.name,
+            "connected": int(self._conn is not None and not self._closed),
+            "closed": self._closed,
+            "opens": self.opens,
+            "closes": self.closes,
+            "reopens": self.reopens,
+            "last_close_ms": round(self.last_close_ms, 3),
+        }
+
+    def _discard_locked(self) -> None:
+        conn = self._conn
+        self._conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+            self.closes += 1
+
+    def _ensure_locked(self) -> tuple[sqlite3.Connection, float]:
+        if self._closed:
+            raise RuntimeError(f"{self.name} writer connection is closed")
+        if self._conn is None:
+            t0 = time.perf_counter()
+            conn = connect(self.db_path, check_same_thread=False)
+            open_ms = (time.perf_counter() - t0) * 1000.0
+            self._conn = conn
+            self.opens += 1
+            if self.opens > 1:
+                self.reopens += 1
+            return conn, open_ms
+        return self._conn, 0.0
+
+    def run_tx(
+        self, fn: Callable[[sqlite3.Connection], T], immediate: bool = True
+    ) -> T:
+        with self._lock:
+            retries = 0
+            broken_retries = 0
+            while True:
+                conn: sqlite3.Connection | None = None
+                try:
+                    conn, open_ms = self._ensure_locked()
+                    t_begin = time.perf_counter()
+                    conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
+                    t_begin_done = time.perf_counter()
+                    result = fn(conn)
+                    t_exec_done = time.perf_counter()
+                    commit_ms = 0.0
+                    if conn.in_transaction:
+                        t_commit = time.perf_counter()
+                        conn.execute("COMMIT")
+                        commit_ms = (time.perf_counter() - t_commit) * 1000.0
+                    t_end = time.perf_counter()
+                    _record_tx_timings(
+                        open_ms=open_ms,
+                        begin_ms=(t_begin_done - t_begin) * 1000.0,
+                        exec_ms=(t_exec_done - t_begin_done) * 1000.0,
+                        commit_ms=commit_ms,
+                        close_ms=0.0,
+                        total_ms=(t_end - t_begin) * 1000.0 + open_ms,
+                    )
+                    return result
+                except sqlite3.OperationalError as exc:
+                    _rollback_quietly(conn)
+                    if is_busy_error(exc):
+                        if retries < MAX_BUSY_RETRIES:
+                            retries += 1
+                            record_busy_retry()
+                            continue
+                        record_busy_failure()
+                        raise
+                    if _is_broken_sqlite_error(exc):
+                        self._discard_locked()
+                        if broken_retries < 1:
+                            broken_retries += 1
+                            continue
+                    raise
+                except BaseException as exc:
+                    _rollback_quietly(conn)
+                    if isinstance(exc, sqlite3.Error) and _is_broken_sqlite_error(exc):
+                        self._discard_locked()
+                        if broken_retries < 1:
+                            broken_retries += 1
+                            continue
+                    raise
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            conn = self._conn
+            self._conn = None
+            if conn is not None:
+                _rollback_quietly(conn)
+                t0 = time.perf_counter()
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+                self.last_close_ms = (time.perf_counter() - t0) * 1000.0
+                self.closes += 1
 
 
 async def arun_tx(

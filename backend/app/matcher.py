@@ -18,8 +18,10 @@ import json
 import sqlite3
 import time
 from collections import deque
+from collections.abc import Callable
 
-from .db import run_tx
+from .config import parse_writer_mode
+from .db import WriterConnection, run_tx
 from .errors import ApiError, QueueFullError
 from .ledger import OverdraftError, post_entry
 from .markets import (
@@ -480,10 +482,15 @@ def resolve_market_tx(
     }
 
 
-def process_command(db_path: str, cmd: dict[str, object], mm_bot_id: int | None) -> dict:
+TxRunner = Callable[[Callable[[sqlite3.Connection], dict]], dict]
+
+
+def process_command_with(
+    runner: TxRunner, cmd: dict[str, object], mm_bot_id: int | None
+) -> dict:
     kind = cmd["type"]
     if kind == "PLACE":
-        return run_tx(
+        return runner(
             lambda conn: place_order_tx(
                 conn,
                 cmd["account_id"],  # type: ignore[arg-type]
@@ -493,46 +500,60 @@ def process_command(db_path: str, cmd: dict[str, object], mm_bot_id: int | None)
                 cmd["action"],  # type: ignore[arg-type]
                 cmd["price_mu"],  # type: ignore[arg-type]
                 cmd["qty"],  # type: ignore[arg-type]
-            ),
-            db_path=db_path,
+            )
         )
     if kind == "CANCEL":
-        return run_tx(
+        return runner(
             lambda conn: cancel_order_tx(
                 conn,
                 cmd["account_id"],  # type: ignore[arg-type]
                 cmd["order_id"],  # type: ignore[arg-type]
                 cmd.get("market_id"),  # type: ignore[arg-type]
-            ),
-            db_path=db_path,
+            )
         )
     if kind == "RESOLVE":
-        return run_tx(
+        return runner(
             lambda conn: resolve_market_tx(
                 conn,
                 cmd["market_id"],  # type: ignore[arg-type]
                 cmd["resolution"],  # type: ignore[arg-type]
-            ),
-            db_path=db_path,
+            )
         )
     if kind == "MM_REQUOTE":
         if mm_bot_id is None:
             return {"skipped": "no_bot"}
         from . import mm_bot
 
-        return run_tx(
-            lambda conn: mm_bot.mm_requote_tx(conn, mm_bot_id, int(cmd["market_id"])),
-            db_path=db_path,
+        return runner(
+            lambda conn: mm_bot.mm_requote_tx(conn, mm_bot_id, int(cmd["market_id"]))
         )
     raise ApiError(400, "unknown command type")
+
+
+def process_command(db_path: str, cmd: dict[str, object], mm_bot_id: int | None) -> dict:
+    """Run one command in its own per-transaction connection (comparison path)."""
+
+    def runner(fn: Callable[[sqlite3.Connection], dict]) -> dict:
+        return run_tx(fn, db_path=db_path)
+
+    return process_command_with(runner, cmd, mm_bot_id)
 
 
 class Matcher:
     """ONE asyncio.Queue (maxsize 1000) and ONE worker task per process."""
 
-    def __init__(self, db_path: str, mm_bot_id: int | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str,
+        mm_bot_id: int | None = None,
+        writer_mode: str = "long-lived",
+    ) -> None:
         self.db_path = db_path
         self.mm_bot_id = mm_bot_id
+        self.writer_mode = parse_writer_mode(writer_mode)
+        self.writer: WriterConnection | None = (
+            WriterConnection(db_path, name="matcher") if self.writer_mode == "long-lived" else None
+        )
         self.queue: asyncio.Queue[dict[str, object]] = asyncio.Queue(maxsize=QUEUE_MAXSIZE)
         self._pending_requotes: deque[int] = deque()
         self._task: asyncio.Task | None = None
@@ -543,6 +564,15 @@ class Matcher:
         self._exec_count = 0
         self._exec_sum_ms = 0.0
         self._exec_max_ms = 0.0
+
+    def _command_runner(self) -> TxRunner:
+        if self.writer is not None:
+            return self.writer.run_tx
+
+        def runner(fn: Callable[[sqlite3.Connection], dict]) -> dict:
+            return run_tx(fn, db_path=self.db_path)
+
+        return runner
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._worker())
@@ -555,6 +585,8 @@ class Matcher:
             except asyncio.CancelledError:
                 pass
             self._task = None
+        if self.writer is not None:
+            self.writer.close()
 
     def schedule_requote(self, market_id: int) -> None:
         cmd: dict[str, object] = {
@@ -578,6 +610,19 @@ class Matcher:
         }
 
     def stats(self) -> dict[str, object]:
+        writer_stats = (
+            self.writer.stats()
+            if self.writer is not None
+            else {
+                "name": "ephemeral",
+                "connected": 0,
+                "closed": False,
+                "opens": 0,
+                "closes": 0,
+                "reopens": 0,
+                "last_close_ms": 0.0,
+            }
+        )
         return {
             "processed": self.processed,
             "queue_size": self.queue.qsize(),
@@ -590,6 +635,7 @@ class Matcher:
             "exec_ms": self._timing_dict(
                 self._exec_count, self._exec_sum_ms, self._exec_max_ms
             ),
+            "writer": {"mode": self.writer_mode, **writer_stats},
         }
 
     async def submit(self, cmd_type: str, **payload: object) -> dict:
@@ -637,7 +683,7 @@ class Matcher:
                 self._queue_wait_max_ms = wait_ms
         try:
             result = await asyncio.to_thread(
-                process_command, self.db_path, cmd, self.mm_bot_id
+                process_command_with, self._command_runner(), cmd, self.mm_bot_id
             )
             self.processed += 1
             # Bot requotes after each trade in a market and after resolve/void.
