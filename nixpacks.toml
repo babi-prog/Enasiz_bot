@@ -7,7 +7,7 @@ providers = ["...", "python"]
 
 [phases.install]
 cmds = [
-  "npm ci --include=dev",
+  "npm ci --include=dev --include=optional",
   "python -m pip install -r backend/requirements.txt",
 ]
 
