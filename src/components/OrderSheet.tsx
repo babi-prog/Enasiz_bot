@@ -83,22 +83,25 @@ function OrderSheetContent({
   const onCloseRef = useRef(onClose)
 
   const yesPrice = market.yes_price_mu
-  const noPrice = complementPrice(yesPrice)
-  const priceMu = side === 'yes' ? yesPrice : noPrice
+  const hasPrice = yesPrice !== null
+  const noPrice = hasPrice ? complementPrice(yesPrice) : null
+  const priceMu = yesPrice === null ? null : side === 'yes' ? yesPrice : complementPrice(yesPrice)
 
   const pointsValid = POINTS_PATTERN.test(points)
   const pointsValue = pointsValid ? Number(points) : 0
   const stakeMu = pointsValid ? pointsValue * MU_PER_POINT : 0
-  const quote = pointsValid ? quoteForecast(stakeMu, priceMu) : null
-  const tooSmall = pointsValid && quote === null
+  const quote = pointsValid && priceMu !== null ? quoteForecast(stakeMu, priceMu) : null
+  const tooSmall = pointsValid && priceMu !== null && quote === null
   const insufficient = quote !== null && stakeMu > balanceMu
-  const errorMessage = !pointsValid
-    ? t.invalid
-    : tooSmall
-      ? t.tooSmall
-      : insufficient
-        ? t.insufficient
-        : null
+  const errorMessage = !hasPrice
+    ? t.noTrades
+    : !pointsValid
+      ? t.invalid
+      : tooSmall
+        ? t.tooSmall
+        : insufficient
+          ? t.insufficient
+          : null
   const canConfirm = quote !== null && errorMessage === null
 
   useEffect(() => {
@@ -314,10 +317,12 @@ function OrderSheetContent({
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
           <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-green/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
-              {t[market.category]}
-            </span>
+            {market.category && (
+              <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-green/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
+                {t[market.category]}
+              </span>
+            )}
             <button
               ref={closeButtonRef}
               type="button"
@@ -359,7 +364,7 @@ function OrderSheetContent({
                       : 'bg-surface text-ink ring-1 ring-line',
                   )}
                 >
-                  {money(yesPrice)}
+                  {yesPrice === null ? '—' : money(yesPrice)}
                 </span>
               </button>
 
@@ -383,7 +388,7 @@ function OrderSheetContent({
                       : 'bg-surface text-ink ring-1 ring-line',
                   )}
                 >
-                  {money(noPrice)}
+                  {noPrice === null ? '—' : money(noPrice)}
                 </span>
               </button>
             </div>
@@ -455,7 +460,7 @@ function OrderSheetContent({
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <dt className="text-muted">{t.price}</dt>
                 <dd className="ml-auto whitespace-nowrap font-display font-bold text-ink tabular-nums">
-                  {money(priceMu)}
+                  {priceMu === null ? '—' : money(priceMu)}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

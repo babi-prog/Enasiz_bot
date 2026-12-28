@@ -13,6 +13,13 @@ const en = {
   success: 'Forecast recorded', empty: 'No forecasts yet',
   noMarkets: 'No forecasts in this category',
   disclaimer: 'Educational only. Points are free and cannot be bought, redeemed or transferred.',
+  loading: 'Loading live forecasts…', loadError: 'Could not load live data.',
+  retry: 'Retry', liveMode: 'Live', mockMode: 'Mock mode',
+  fallbackOutsideTelegram: 'Open in Telegram for live data — showing mock forecasts.',
+  stale: 'Stale — last data shown, refresh failed', noTrades: 'No trades yet',
+  yesShares: 'YES shares', noShares: 'NO shares', reservedYes: 'Reserved YES',
+  reservedNo: 'Reserved NO', openOrders: 'Orders',
+  liveReadOnly: 'Live trading is not enabled yet',
 }
 export type DictKey = keyof typeof en
 const am: Record<DictKey, string> = {
@@ -30,5 +37,13 @@ const am: Record<DictKey, string> = {
   success: 'ትንበያዎ ተመዝግቧል', empty: 'እስካሁን ምንም ትንበያ የለም',
   noMarkets: 'በዚህ ምድብ ትንበያ የለም',
   disclaimer: 'ለትምህርት ብቻ። ነጥቦቹ ነፃ ናቸው፤ አይገዙም፣ አይመነዘሩም፣ ለሌላ ሰው አይተላለፉም።',
+  loading: 'የቀጥታ ትንበያዎችን በመጫን ላይ…', loadError: 'የቀጥታ መረጃ ማምጣት አልተቻለም።',
+  retry: 'እንደገና ሞክር', liveMode: 'ቀጥታ', mockMode: 'ሙከራ ሁኔታ',
+  fallbackOutsideTelegram: 'ቀጥታ መረጃ ለማየት በቴሌግራም ይክፈቱ — የሙከራ ትንበያዎች እየታዩ ነው።',
+  stale: 'ጊዜው ያለፈበት — የመጨረሻው መረጃ እየታየ ነው፣ ማደስ አልተሳካም',
+  noTrades: 'እስካሁን ግብይት የለም', yesShares: 'የአዎ ድርሻዎች',
+  noShares: 'የአይ ድርሻዎች', reservedYes: 'የተያዘ አዎ',
+  reservedNo: 'የተያዘ አይ', openOrders: 'ትዕዛዞች',
+  liveReadOnly: 'ቀጥታ ግብይት ገና አልተከፈተም',
 }
 export const dictionary = { en, am }

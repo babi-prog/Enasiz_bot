@@ -62,9 +62,11 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
                 )}
                 {isYes ? t.yes : t.no}
               </span>
-              <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-                {t[market.category]}
-              </span>
+              {market.category && (
+                <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                  {t[market.category]}
+                </span>
+              )}
             </div>
 
             <h3 className="mt-2.5 font-display text-[17px] font-semibold leading-[1.38] tracking-[-0.015em] text-ink">

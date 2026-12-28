@@ -6,10 +6,11 @@ import { TibebStrip } from './TibebStrip'
 interface HeaderProps {
   lang: Lang
   onToggleLang: () => void
-  balanceMu: number
+  balanceMu: number | null
+  modeBadge?: string
 }
 
-export function Header({ lang, onToggleLang, balanceMu }: HeaderProps) {
+export function Header({ lang, onToggleLang, balanceMu, modeBadge }: HeaderProps) {
   const t = dictionary[lang]
 
   return (
@@ -39,6 +40,12 @@ export function Header({ lang, onToggleLang, balanceMu }: HeaderProps) {
               </h1>
             </div>
             <p className="mt-1.5 text-[13px] font-medium leading-snug text-muted">{t.tagline}</p>
+            {modeBadge && (
+              <span className="mt-1.5 inline-flex min-h-6 items-center gap-1.5 rounded-full bg-gold/20 px-2.5 py-0.5 font-display text-[11px] font-bold uppercase tracking-[0.06em] text-ink ring-1 ring-gold/50">
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-green" />
+                {modeBadge}
+              </span>
+            )}
           </div>
 
           <button
@@ -68,7 +75,7 @@ export function Header({ lang, onToggleLang, balanceMu }: HeaderProps) {
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] text-[#fffaf0] tabular-nums">
-                  {formatPoints(balanceMu)}
+                  {balanceMu === null ? '—' : formatPoints(balanceMu)}
                 </span>
                 <span className="text-[13px] font-semibold text-[#f6f0e2]/80">{t.points}</span>
               </div>

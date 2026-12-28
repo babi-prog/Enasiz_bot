@@ -1,0 +1,317 @@
+import { WebApp } from './telegram'
+import type {
+  ApiAuthSession,
+  ApiBook,
+  ApiCancelResponse,
+  ApiMarket,
+  ApiPlaceOrderRequest,
+  ApiPlaceOrderResponse,
+  ApiPortfolio,
+  ApiPosition,
+} from '../types/market'
+
+export const API_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
+export const LIVE_API_CONFIGURED = API_URL.length > 0
+
+export type DataMode = 'mock' | 'live'
+export type ModeReason = 'mock-default' | 'outside-telegram' | 'live'
+
+export interface ModeSelection {
+  mode: DataMode
+  reason: ModeReason
+  initData: string
+}
+
+export function getTelegramInitData(): string {
+  try {
+    if (WebApp.platform === 'unknown') return ''
+    return typeof WebApp.initData === 'string' ? WebApp.initData : ''
+  } catch {
+    return ''
+  }
+}
+
+// Visible Mock/Live switch:
+// - VITE_API_URL unset -> exact existing mock mode
+// - VITE_API_URL set + Telegram initData -> live backend
+// - VITE_API_URL set outside Telegram -> mock fallback with a visible label
+export function selectDataMode(): ModeSelection {
+  if (!LIVE_API_CONFIGURED) {
+    return { mode: 'mock', reason: 'mock-default', initData: '' }
+  }
+  const initData = getTelegramInitData()
+  if (!initData) {
+    return { mode: 'mock', reason: 'outside-telegram', initData: '' }
+  }
+  return { mode: 'live', reason: 'live', initData }
+}
+
+export class ApiRequestError extends Error {
+  readonly status: number
+  readonly retryAfterSeconds: number | null
+
+  constructor(status: number, detail: string, retryAfterSeconds: number | null = null) {
+    super(detail)
+    this.name = 'ApiRequestError'
+    this.status = status
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+interface AuthState {
+  token: string
+  accountId: number
+  expiresAtMs: number
+  expiresInSeconds: number
+}
+
+const RENEW_MARGIN_MS = 120_000
+const PRE_REQUEST_RENEW_MS = 30_000
+const RENEW_RETRY_MS = 15_000
+
+// JWT lives in module memory only. Never written to localStorage/sessionStorage.
+let authState: AuthState | null = null
+let renewalTimer: number | null = null
+let currentInitData = ''
+let authFailureHandler: (() => void) | null = null
+
+function clearRenewalTimer(): void {
+  if (renewalTimer !== null) {
+    window.clearTimeout(renewalTimer)
+    renewalTimer = null
+  }
+}
+
+function scheduleRenewal(): void {
+  clearRenewalTimer()
+  if (!authState) return
+  const margin = Math.min(RENEW_MARGIN_MS, Math.floor(authState.expiresInSeconds * 1000 / 3))
+  const delay = Math.max(1_000, authState.expiresAtMs - Date.now() - margin)
+  renewalTimer = window.setTimeout(() => {
+    void renewSession().catch(() => {
+      if (!authState) return
+      renewalTimer = window.setTimeout(() => {
+        void renewSession().catch(() => {
+          authFailureHandler?.()
+        })
+      }, RENEW_RETRY_MS)
+    })
+  }, delay)
+}
+
+function storeAuth(session: ApiAuthSession): AuthState {
+  if (
+    typeof session.token !== 'string' ||
+    !Number.isSafeInteger(session.account_id) ||
+    !Number.isSafeInteger(session.expires_in) ||
+    session.expires_in <= 0
+  ) {
+    throw new ApiRequestError(0, 'Invalid auth response')
+  }
+  authState = {
+    token: session.token,
+    accountId: session.account_id,
+    expiresAtMs: Date.now() + session.expires_in * 1000,
+    expiresInSeconds: session.expires_in,
+  }
+  scheduleRenewal()
+  return authState
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+function extractDetail(body: unknown): string {
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const detail = (body as { detail: unknown }).detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) => {
+          if (item && typeof item === 'object' && 'msg' in item) {
+            return String((item as { msg: unknown }).msg)
+          }
+          return JSON.stringify(item)
+        })
+        .join('; ')
+    }
+    return JSON.stringify(detail)
+  }
+  return ''
+}
+
+function parseRetryAfter(header: string | null): number | null {
+  if (!header) return null
+  const seconds = Number(header)
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null
+}
+
+async function authRequest(path: string, init: RequestInit): Promise<ApiAuthSession> {
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      credentials: 'omit',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init.headers ?? {}),
+      },
+    })
+  } catch {
+    throw new ApiRequestError(0, 'network error')
+  }
+  const body = await readJson(response)
+  if (!response.ok) {
+    const detail = extractDetail(body) || `HTTP ${response.status}`
+    throw new ApiRequestError(
+      response.status,
+      detail,
+      parseRetryAfter(response.headers.get('Retry-After')),
+    )
+  }
+  return body as ApiAuthSession
+}
+
+export function hasAuthSession(): boolean {
+  return authState !== null
+}
+
+export function getAccountId(): number | null {
+  return authState?.accountId ?? null
+}
+
+export function setAuthFailureHandler(handler: (() => void) | null): void {
+  authFailureHandler = handler
+}
+
+export async function startSession(initData: string): Promise<AuthState> {
+  currentInitData = initData
+  const session = await authRequest('/auth/telegram', {
+    method: 'POST',
+    body: JSON.stringify({ init_data: initData }),
+  })
+  return storeAuth(session)
+}
+
+export async function renewSession(): Promise<AuthState> {
+  if (!authState) {
+    if (!currentInitData) throw new ApiRequestError(401, 'not authenticated')
+    return startSession(currentInitData)
+  }
+  try {
+    const session = await authRequest('/auth/renew', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authState.token}` },
+    })
+    return storeAuth(session)
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 401 && currentInitData) {
+      return startSession(currentInitData)
+    }
+    throw error
+  }
+}
+
+export function stopSession(): void {
+  clearRenewalTimer()
+  authState = null
+  currentInitData = ''
+}
+
+async function ensureFreshAuth(): Promise<void> {
+  if (!authState) {
+    if (!currentInitData) throw new ApiRequestError(401, 'not authenticated')
+    await startSession(currentInitData)
+    return
+  }
+  if (authState.expiresAtMs - Date.now() <= PRE_REQUEST_RENEW_MS) {
+    await renewSession()
+  }
+}
+
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  authenticated = true,
+  retriedAuth = false,
+): Promise<T> {
+  if (authenticated) await ensureFreshAuth()
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (authenticated && authState) headers.set('Authorization', `Bearer ${authState.token}`)
+
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      credentials: 'omit',
+      headers,
+    })
+  } catch {
+    throw new ApiRequestError(0, 'network error')
+  }
+
+  if (response.status === 401 && authenticated && !retriedAuth && currentInitData) {
+    await renewSession().catch(() => startSession(currentInitData))
+    return apiFetch<T>(path, init, authenticated, true)
+  }
+
+  const body = await readJson(response)
+  if (!response.ok) {
+    const detail = extractDetail(body) || `HTTP ${response.status}`
+    throw new ApiRequestError(
+      response.status,
+      detail,
+      parseRetryAfter(response.headers.get('Retry-After')),
+    )
+  }
+  return body as T
+}
+
+export function fetchMarkets(): Promise<ApiMarket[]> {
+  return apiFetch<ApiMarket[]>('/markets', { method: 'GET' }, false)
+}
+
+export function fetchMarketBook(marketId: number): Promise<ApiBook> {
+  return apiFetch<ApiBook>(`/markets/${marketId}/book`, { method: 'GET' }, false)
+}
+
+export function fetchPortfolio(): Promise<ApiPortfolio> {
+  return apiFetch<ApiPortfolio>('/me/portfolio', { method: 'GET' })
+}
+
+export function fetchBalance(): Promise<{ account_id: number; balance_mu: number }> {
+  return apiFetch<{ account_id: number; balance_mu: number }>('/me/balance', { method: 'GET' })
+}
+
+export function fetchPositions(): Promise<{ account_id: number; positions: ApiPosition[] }> {
+  return apiFetch<{ account_id: number; positions: ApiPosition[] }>('/me/positions', {
+    method: 'GET',
+  })
+}
+
+export function placeOrder(
+  marketId: number,
+  payload: ApiPlaceOrderRequest,
+): Promise<ApiPlaceOrderResponse> {
+  return apiFetch<ApiPlaceOrderResponse>(`/markets/${marketId}/orders`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function cancelOrder(
+  marketId: number,
+  orderId: number,
+  accountId: number,
+): Promise<ApiCancelResponse> {
+  return apiFetch<ApiCancelResponse>(`/markets/${marketId}/orders/${orderId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify({ account_id: accountId }),
+  })
+}
