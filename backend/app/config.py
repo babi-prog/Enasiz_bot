@@ -6,11 +6,22 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _TRUE = {"1", "true", "yes", "on"}
 
 SYNCHRONOUS_MODES = ("FULL", "NORMAL")
 WRITER_MODES = ("long-lived", "per-tx")
+
+# Exact local dev origins only (Vite dev/preview on default ports).
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+)
+ETHIODE_DEPLOY_DOMAIN = ".ethiodeploy.app"
+LOCALHOST_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 
 def parse_synchronous(raw: str | None) -> str:
@@ -27,6 +38,59 @@ def parse_writer_mode(raw: str | None) -> str:
     if value not in WRITER_MODES:
         raise ValueError("MATCHER_WRITER_MODE must be long-lived or per-tx")
     return value
+
+
+def parse_cors_origins(raw: str | None) -> tuple[str, ...]:
+    """Return exact allowed CORS origins.
+
+    Empty/unset uses the localhost dev defaults. Explicit values may only be exact
+    localhost dev origins or exact ``https://<app>.ethiodeploy.app`` origins. Wildcards,
+    paths, credentials, and any other remote origins are rejected.
+    """
+    if raw is None or not raw.strip():
+        return DEFAULT_CORS_ORIGINS
+    origins: list[str] = []
+    for item in raw.split(","):
+        origin = item.strip()
+        if not origin:
+            continue
+        if "*" in origin:
+            raise ValueError("CORS_ORIGINS must not contain wildcards")
+        parsed = urlsplit(origin)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "CORS_ORIGINS entries must be exact origins without paths or wildcards"
+            )
+        host = parsed.hostname.lower()
+        if parsed.scheme == "http" and host in LOCALHOST_HOSTS:
+            pass
+        elif (
+            parsed.scheme == "https"
+            and host.endswith(ETHIODE_DEPLOY_DOMAIN)
+            and host != ETHIODE_DEPLOY_DOMAIN.lstrip(".")
+            and host.count(".") == 2
+            and all(label for label in host.split("."))
+        ):
+            pass
+        else:
+            raise ValueError(
+                "CORS_ORIGINS entries must be localhost dev origins or exact "
+                "ethiodeploy.app origins"
+            )
+        normalized = f"{parsed.scheme}://{parsed.netloc}".lower().rstrip("/")
+        if normalized not in origins:
+            origins.append(normalized)
+    if not origins:
+        raise ValueError("CORS_ORIGINS must contain at least one origin")
+    return tuple(origins)
 
 
 def _load_dotenv(path: Path) -> None:
@@ -61,6 +125,7 @@ class Settings:
     debug_metrics: bool
     sqlite_synchronous: str = "FULL"
     matcher_writer_mode: str = "long-lived"
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:
@@ -76,6 +141,7 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         debug_metrics=_flag("DEBUG_METRICS", False),
         sqlite_synchronous=parse_synchronous(os.environ.get("SQLITE_SYNCHRONOUS")),
         matcher_writer_mode=parse_writer_mode(os.environ.get("MATCHER_WRITER_MODE")),
+        cors_origins=parse_cors_origins(os.environ.get("CORS_ORIGINS")),
     )
 
 

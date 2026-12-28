@@ -8,6 +8,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from . import db
 from .auth import register_auth_routes
@@ -76,6 +77,21 @@ def create_app(
     app.state.gateway = gateway
     app.state.matcher = None
     app.state.mm_enabled = mm_enabled
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(cfg.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Admin-Key",
+            "X-Demo-Webhook-Secret",
+        ],
+        expose_headers=["Retry-After"],
+        max_age=600,
+    )
 
     register_auth_routes(app)
     register_market_routes(app)

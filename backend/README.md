@@ -12,8 +12,17 @@ Copy-Item .env.example .env   # then fill in local values
 
 Environment variables (see `.env.example`):
 
-- `DB_PATH` - path to the single SQLite file (default `enasiz.db`)
-- `DEMO_DEPOSITS_ENABLED` - `true` to register demo routes (default `false`)
+- `DB_PATH` - path to the single SQLite file (default `enasiz.db`). **Ephemeral disk warning:**
+  on hosts without a persistent volume (e.g. free/container deploys), the SQLite file and all
+  demo accounts/positions/orders are wiped on every redeploy/restart. Mount a persistent disk
+  or accept an ephemeral demo database.
+- `CORS_ORIGINS` - comma-separated exact allowed browser origins, no wildcards. Unset/empty
+  defaults to localhost Vite dev/preview origins only (`http://localhost:5173`,
+  `http://127.0.0.1:5173`, `http://localhost:4173`, `http://127.0.0.1:4173`). Production
+  must set the exact EthioDeploy origin, e.g. `https://<your-app>.ethiodeploy.app`; only exact
+  `https://<app>.ethiodeploy.app` origins and localhost dev origins are accepted.
+- `DEMO_DEPOSITS_ENABLED` - `true` to register demo routes (default `false`; when off both
+  demo routes return 404 and are absent from OpenAPI)
 - `DEMO_WEBHOOK_SECRET` - shared secret for `X-Demo-Webhook-Secret`
 - `BOT_TOKEN` - Telegram bot token (fake value for tests)
 - `JWT_SECRET` - HS256 signing secret
