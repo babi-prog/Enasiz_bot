@@ -56,10 +56,10 @@ def test_debug_metrics_route_is_absent_when_disabled(tmp_path, monkeypatch) -> N
     db_path = str(tmp_path / "off.db")
     app = create_app(_settings(db_path, debug=False), mm_enabled=False)
     with TestClient(app) as client:
-        r = client.get("/debug/metrics")
+        r = client.get("/api/debug/metrics")
         assert r.status_code == 404
     schema_paths = app.openapi()["paths"]
-    assert "/debug/metrics" not in schema_paths
+    assert "/api/debug/metrics" not in schema_paths
 
 
 def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) -> None:
@@ -71,7 +71,7 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
         with TestClient(app) as client:
             aid = create_account_tx(7001, db_path=db_path).id
             headers = _bearer(aid)
-            first = client.get("/debug/metrics")
+            first = client.get("/api/debug/metrics")
             assert first.status_code == 200, first.text
             body = first.json()
             assert set(body) == {"matcher", "db"}
@@ -108,14 +108,14 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
             assert matcher["queue_wait_ms"]["count"] == 0
 
             market = client.post(
-                "/admin/markets",
+                "/api/admin/markets",
                 json={"question": "Metrics?", "resolution_source": "s1", "fallback_source": "s2"},
                 headers={"X-Admin-Key": ADMIN},
             ).json()
             mid = market["id"]
-            before = client.get("/debug/metrics").json()
+            before = client.get("/api/debug/metrics").json()
             r = client.post(
-                f"/markets/{mid}/orders",
+                f"/api/markets/{mid}/orders",
                 json={
                     "account_id": aid,
                     "client_order_id": "metrics-1",
@@ -127,7 +127,7 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
                 headers=headers,
             )
             assert r.status_code == 200, r.text
-            after = client.get("/debug/metrics").json()
+            after = client.get("/api/debug/metrics").json()
             assert after["matcher"]["processed"] >= before["matcher"]["processed"] + 1
             assert after["matcher"]["queue_size"] == 0
             assert after["matcher"]["worker_alive"] == 1
@@ -140,10 +140,10 @@ def test_debug_metrics_exposes_matcher_and_db_counters(tmp_path, monkeypatch) ->
             assert after["db"]["tx_commit_ms"]["avg_ms"] > 0
 
             # The route reports the live process-wide db snapshot.
-            route_snap = client.get("/debug/metrics").json()["db"]
+            route_snap = client.get("/api/debug/metrics").json()["db"]
             assert route_snap == db.metrics_snapshot()
             time.sleep(0.05)
-            assert client.get("/debug/metrics").status_code == 200
+            assert client.get("/api/debug/metrics").status_code == 200
     finally:
         db.reset_metrics()
     assert invariants.check(db_path) == []
@@ -207,13 +207,13 @@ def test_read_routes_bypass_matcher_queue(tmp_path, monkeypatch) -> None:
                 )["id"]
             )
             headers = _bearer(aid)
-            before = client.get("/debug/metrics").json()
+            before = client.get("/api/debug/metrics").json()
             for _ in range(5):
-                assert client.get(f"/markets/{mid}/book").status_code == 200
-                assert client.get("/me/portfolio", headers=headers).status_code == 200
-                assert client.get("/me/positions", headers=headers).status_code == 200
-                assert client.get("/me/balance", headers=headers).status_code == 200
-            after = client.get("/debug/metrics").json()
+                assert client.get(f"/api/markets/{mid}/book").status_code == 200
+                assert client.get("/api/me/portfolio", headers=headers).status_code == 200
+                assert client.get("/api/me/positions", headers=headers).status_code == 200
+                assert client.get("/api/me/balance", headers=headers).status_code == 200
+            after = client.get("/api/debug/metrics").json()
             # Read routes never enqueue matcher commands.
             assert after["matcher"]["processed"] == before["matcher"]["processed"] == 0
             assert after["matcher"]["queue_wait_ms"]["count"] == 0

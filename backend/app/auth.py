@@ -165,7 +165,7 @@ class TelegramAuthRequest(BaseModel):
 
 
 def register_auth_routes(app: FastAPI) -> None:
-    router = APIRouter(prefix="/auth", tags=["auth"])
+    router = APIRouter(prefix="/api/auth", tags=["auth"])
 
     @router.post("/telegram")
     async def auth_telegram(body: TelegramAuthRequest, request: Request):

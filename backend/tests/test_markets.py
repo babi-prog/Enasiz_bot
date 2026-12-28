@@ -688,10 +688,10 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             "resolution_source": "source A",
             "fallback_source": "source B",
         }
-        assert client.post("/admin/markets", json=body).status_code == 403
+        assert client.post("/api/admin/markets", json=body).status_code == 403
         assert (
             client.post(
-                "/admin/markets", json=body, headers={"X-Admin-Key": "wrong"}
+                "/api/admin/markets", json=body, headers={"X-Admin-Key": "wrong"}
             ).status_code
             == 403
         )
@@ -703,18 +703,18 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             {**body, "question": ""},
             {**body, "extra": 1},
         ):
-            r = client.post("/admin/markets", json=bad, headers={"X-Admin-Key": ADMIN})
+            r = client.post("/api/admin/markets", json=bad, headers={"X-Admin-Key": ADMIN})
             assert r.status_code == 422, (bad, r.text)
 
-        created = client.post("/admin/markets", json=body, headers={"X-Admin-Key": ADMIN})
+        created = client.post("/api/admin/markets", json=body, headers={"X-Admin-Key": ADMIN})
         assert created.status_code == 200, created.text
         mid = created.json()["id"]
         assert created.json()["status"] == "OPEN"
 
-        assert len(client.get("/markets").json()) == 1
-        assert client.get(f"/markets/{mid}").json()["question"] == "Q?"
-        assert client.get("/markets/99999").status_code == 404
-        assert client.get("/markets/99999/book").status_code == 404
+        assert len(client.get("/api/markets").json()) == 1
+        assert client.get(f"/api/markets/{mid}").json()["question"] == "Q?"
+        assert client.get("/api/markets/99999").status_code == 404
+        assert client.get("/api/markets/99999/book").status_code == 404
 
         # direct DB constraint: empty source strings rejected at schema level too
         raw = sqlite3.connect(db)
@@ -748,12 +748,12 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
                 "client_order_id": "bad",
                 **item,
             }
-            r = client.post(f"/markets/{mid}/orders", json=payload, headers=_auth(aid))
+            r = client.post(f"/api/markets/{mid}/orders", json=payload, headers=_auth(aid))
             assert r.status_code == 422, (item, r.status_code, r.text)
 
         # unknown market
         r = client.post(
-            "/markets/99999/orders",
+            "/api/markets/99999/orders",
             json={
                 "account_id": aid,
                 "client_order_id": "x",
@@ -774,18 +774,18 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             "price_mu": 400,
             "qty": 5,
         }
-        r1 = client.post(f"/markets/{mid}/orders", json=order, headers=_auth(aid))
+        r1 = client.post(f"/api/markets/{mid}/orders", json=order, headers=_auth(aid))
         assert r1.status_code == 200, r1.text
-        r2 = client.post(f"/markets/{mid}/orders", json=order, headers=_auth(aid))
+        r2 = client.post(f"/api/markets/{mid}/orders", json=order, headers=_auth(aid))
         assert r2.status_code == 200
         assert r1.json() == r2.json()
         conflict = client.post(
-            f"/markets/{mid}/orders", json={**order, "qty": 6}, headers=_auth(aid)
+            f"/api/markets/{mid}/orders", json={**order, "qty": 6}, headers=_auth(aid)
         )
         assert conflict.status_code == 409
 
         underfunded = client.post(
-            f"/markets/{mid}/orders",
+            f"/api/markets/{mid}/orders",
             json={
                 "account_id": aid,
                 "client_order_id": "api-too-big",
@@ -807,18 +807,18 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             "price_mu": 600,
             "qty": 5,
         }
-        r3 = client.post(f"/markets/{mid}/orders", json=fill_order, headers=_auth(other))
+        r3 = client.post(f"/api/markets/{mid}/orders", json=fill_order, headers=_auth(other))
         assert r3.status_code == 200, r3.text
         assert r3.json()["fills"][0]["type"] == "MINT"
         assert r3.json()["fills"][0]["yes_price_mu"] == 400
 
-        book = client.get(f"/markets/{mid}/book").json()
+        book = client.get(f"/api/markets/{mid}/book").json()
         assert book["bids"] == [] and book["asks"] == []
         assert book["last_trade_yes_price_mu"] == 400
 
         # Cancel via API + ownership check
         rest = client.post(
-            f"/markets/{mid}/orders",
+            f"/api/markets/{mid}/orders",
             json={
                 "account_id": aid,
                 "client_order_id": "api-rest",
@@ -832,36 +832,36 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
         assert rest.status_code == 200
         oid = rest.json()["order"]["id"]
         wrong = client.post(
-            f"/markets/{mid}/orders/{oid}/cancel",
+            f"/api/markets/{mid}/orders/{oid}/cancel",
             json={"account_id": other},
             headers=_auth(other),
         )
         assert wrong.status_code == 403
         c1 = client.post(
-            f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
+            f"/api/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
         )
         assert c1.status_code == 200 and c1.json()["cancelled"] is True
         c2 = client.post(
-            f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
+            f"/api/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
         )
         assert c2.status_code == 200 and c2.json()["cancelled"] is False
 
         # Admin resolve
         assert (
             client.post(
-                f"/admin/markets/{mid}/resolve", json={"resolution": "YES"}
+                f"/api/admin/markets/{mid}/resolve", json={"resolution": "YES"}
             ).status_code
             == 403
         )
         resolved = client.post(
-            f"/admin/markets/{mid}/resolve",
+            f"/api/admin/markets/{mid}/resolve",
             json={"resolution": "YES"},
             headers={"X-Admin-Key": ADMIN},
         )
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["resolved"] is True
         again = client.post(
-            f"/admin/markets/{mid}/resolve",
+            f"/api/admin/markets/{mid}/resolve",
             json={"resolution": "YES"},
             headers={"X-Admin-Key": ADMIN},
         )
@@ -874,7 +874,7 @@ def test_admin_unconfigured_key_returns_503(tmp_path) -> None:
     app = create_app(_settings(db, admin_key=""), mm_enabled=False)
     with TestClient(app) as client:
         r = client.post(
-            "/admin/markets",
+            "/api/admin/markets",
             json={"question": "q", "resolution_source": "a", "fallback_source": "b"},
         )
         assert r.status_code == 503
@@ -900,7 +900,7 @@ def test_queue_full_raises_503(tmp_path) -> None:
     with TestClient(app) as client:
         app.state.matcher = FullMatcher()
         r = client.post(
-            "/markets/1/orders",
+            "/api/markets/1/orders",
             json={
                 "account_id": 1,
                 "client_order_id": "x",
@@ -914,7 +914,7 @@ def test_queue_full_raises_503(tmp_path) -> None:
         assert r.status_code == 503
         assert r.json()["detail"] == "order queue is full"
         r2 = client.post(
-            "/admin/markets/1/resolve",
+            "/api/admin/markets/1/resolve",
             json={"resolution": "YES"},
             headers={"X-Admin-Key": ADMIN},
         )
@@ -927,7 +927,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
     user = _acct(db, 2001)
     with TestClient(app) as client:
         created = client.post(
-            "/admin/markets",
+            "/api/admin/markets",
             json={"question": "Bot market?", "resolution_source": "s1", "fallback_source": "s2"},
             headers={"X-Admin-Key": ADMIN},
         )
@@ -935,7 +935,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
         mid = created.json()["id"]
 
         def book_has_bot():
-            book = client.get(f"/markets/{mid}/book").json()
+            book = client.get(f"/api/markets/{mid}/book").json()
             orders = [o for side in ("bids", "asks") for lvl in book[side] for o in lvl["orders"]]
             bot_orders = [o for o in orders if o["is_bot"]]
             return book if len(bot_orders) == 2 else None
@@ -964,7 +964,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
 
         # Trade 1: user buys 1 YES at 540 from bot's BUY NO quote -> MINT at yes 540.
         r = client.post(
-            f"/markets/{mid}/orders",
+            f"/api/markets/{mid}/orders",
             json={
                 "account_id": user,
                 "client_order_id": "u1",
@@ -980,7 +980,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
         assert r.json()["fills"][0]["yes_price_mu"] == 540
 
         def requoted():
-            b = client.get(f"/markets/{mid}/book").json()
+            b = client.get(f"/api/markets/{mid}/book").json()
             bid_prices = [lvl["price_mu"] for lvl in b["bids"] if any(
                 o["is_bot"] for o in lvl["orders"])]
             ask_prices = [lvl["price_mu"] for lvl in b["asks"] if any(
@@ -1004,7 +1004,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
 
         # Trade 2: user buys 100 YES at 990, sweeping bot's ask at 580 -> bot at cap.
         r2 = client.post(
-            f"/markets/{mid}/orders",
+            f"/api/markets/{mid}/orders",
             json={
                 "account_id": user,
                 "client_order_id": "u2",
@@ -1021,7 +1021,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
         assert r2.json()["fills"][0]["price_improvement_mu"] == 100 * (990 - 580)
 
         def bot_stopped():
-            b = client.get(f"/markets/{mid}/book").json()
+            b = client.get(f"/api/markets/{mid}/book").json()
             orders = [o for side in ("bids", "asks") for lvl in b[side] for o in lvl["orders"]]
             c = connect(db)
             try:
@@ -1051,14 +1051,14 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
 
         # Resolve: bot's open orders cancelled, no new quotes afterwards.
         resolved = client.post(
-            f"/admin/markets/{mid}/resolve",
+            f"/api/admin/markets/{mid}/resolve",
             json={"resolution": "NO"},
             headers={"X-Admin-Key": ADMIN},
         )
         assert resolved.status_code == 200
         assert resolved.json()["resolved"] is True
         time.sleep(0.3)
-        book3 = client.get(f"/markets/{mid}/book").json()
+        book3 = client.get(f"/api/markets/{mid}/book").json()
         assert all(not lvl["orders"] for lvl in book3["bids"] + book3["asks"])
         assert book3["status"] == "RESOLVED"
         settled = {s["account_id"]: s["amount_mu"] for s in resolved.json()["settlements"]}
@@ -1073,7 +1073,7 @@ def test_bot_not_requoted_after_resolve_and_open_market_ids(tmp_path) -> None:
         mids = []
         for i in range(2):
             r = client.post(
-                "/admin/markets",
+                "/api/admin/markets",
                 json={
                     "question": f"Q{i}",
                     "resolution_source": "s",
@@ -1085,7 +1085,7 @@ def test_bot_not_requoted_after_resolve_and_open_market_ids(tmp_path) -> None:
 
         def both_quoted():
             for mid in mids:
-                b = client.get(f"/markets/{mid}/book").json()
+                b = client.get(f"/api/markets/{mid}/book").json()
                 n = sum(
                     1
                     for side in ("bids", "asks")
@@ -1102,13 +1102,13 @@ def test_bot_not_requoted_after_resolve_and_open_market_ids(tmp_path) -> None:
         assert sorted(list_open_market_ids(db)) == sorted(mids)
 
         r = client.post(
-            f"/admin/markets/{mids[0]}/resolve",
+            f"/api/admin/markets/{mids[0]}/resolve",
             json={"resolution": "VOID"},
             headers={"X-Admin-Key": ADMIN},
         )
         assert r.status_code == 200
         time.sleep(0.3)
-        b0 = client.get(f"/markets/{mids[0]}/book").json()
+        b0 = client.get(f"/api/markets/{mids[0]}/book").json()
         assert all(not lvl["orders"] for lvl in b0["bids"] + b0["asks"])
         assert list_open_market_ids(db) == [mids[1]]
         assert invariants.check(db) == []

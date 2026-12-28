@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
-from . import markets
+from . import markets, seed
 from .auth import current_account_id, require_same_account
 from .errors import ApiError, QueueFullError
 
@@ -64,7 +64,22 @@ def _to_http(exc: Exception) -> HTTPException:
 
 
 def register_market_routes(app: FastAPI) -> None:
-    router = APIRouter()
+    router = APIRouter(prefix="/api")
+
+    @router.post("/admin/seed")
+    async def admin_seed_demo_markets(
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        cfg = request.app.state.settings
+        result = await asyncio.to_thread(seed.seed_demo_markets, cfg.db_path)
+        matcher = request.app.state.matcher
+        if matcher is not None:
+            for market in result["markets"]:
+                if market["status"] == "OPEN":
+                    matcher.schedule_requote(int(market["id"]))
+        return JSONResponse(status_code=200, content=result)
 
     @router.post("/admin/markets")
     async def admin_create_market(

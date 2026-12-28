@@ -1,0 +1,140 @@
+"""Idempotent demo-market seeding for local/EthioDeploy demo instances.
+
+Run as ``python -m app.seed`` (uses DB_PATH or ``--db-path``) or call
+``POST /api/admin/seed`` with ``X-Admin-Key`` while the server is running so the
+matcher immediately schedules mm_bot quotes for each open seeded market.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+from dataclasses import dataclass
+
+from .config import load_settings
+from .db import init_schema, run_tx
+from .markets import init_markets_schema, market_to_dict
+
+SEED_MARKER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS seed_markers (
+    seed_key TEXT PRIMARY KEY,
+    market_id INTEGER NOT NULL REFERENCES markets(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)
+"""
+
+
+@dataclass(frozen=True)
+class SeedMarket:
+    key: str
+    question: str
+    resolution_source: str
+    fallback_source: str
+
+
+SEED_MARKETS: tuple[SeedMarket, ...] = (
+    SeedMarket(
+        key="addis-rain-apr-2027",
+        question="Will Addis Ababa get rain in the first week of April 2027?",
+        resolution_source="National Meteorology Agency (demo fixture)",
+        fallback_source="Manual review by demo operator",
+    ),
+    SeedMarket(
+        key="boston-marathon-2027",
+        question="Will an Ethiopian athlete win the 2027 Boston Marathon title?",
+        resolution_source="Official race results (demo fixture)",
+        fallback_source="Manual review by demo operator",
+    ),
+    SeedMarket(
+        key="grade-12-pass-2027",
+        question="Will the 2027 Grade 12 national exam pass rate exceed 10%?",
+        resolution_source="Education Ministry release (demo fixture)",
+        fallback_source="Manual review by demo operator",
+    ),
+    SeedMarket(
+        key="moon-landing-2027",
+        question="Will people land on the Moon before 31 December 2027?",
+        resolution_source="Space agency reports (demo fixture)",
+        fallback_source="Manual review by demo operator",
+    ),
+)
+
+
+def seed_demo_markets(db_path: str | None = None) -> dict[str, object]:
+    """Create missing demo markets once; safe to call after every redeploy."""
+    path = db_path or load_settings().db_path
+    init_schema(path)
+    init_markets_schema(path)
+
+    def _do(conn: sqlite3.Connection) -> dict[str, object]:
+        conn.execute(SEED_MARKER_SCHEMA)
+        created_ids: list[int] = []
+        existing_ids: list[int] = []
+        by_key: dict[str, dict[str, object]] = {}
+        for spec in SEED_MARKETS:
+            marker = conn.execute(
+                "SELECT market_id FROM seed_markers WHERE seed_key = ?", (spec.key,)
+            ).fetchone()
+            row = None
+            if marker is not None:
+                row = conn.execute(
+                    "SELECT * FROM markets WHERE id = ?", (marker["market_id"],)
+                ).fetchone()
+            if row is None:
+                # Also adopt an identical market created before markers existed.
+                row = conn.execute(
+                    "SELECT * FROM markets WHERE question = ? AND resolution_source = ? "
+                    "AND fallback_source = ? ORDER BY id LIMIT 1",
+                    (spec.question, spec.resolution_source, spec.fallback_source),
+                ).fetchone()
+            if row is None:
+                cur = conn.execute(
+                    "INSERT INTO markets(question, resolution_source, fallback_source) "
+                    "VALUES (?, ?, ?)",
+                    (
+                        spec.question.strip(),
+                        spec.resolution_source.strip(),
+                        spec.fallback_source.strip(),
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM markets WHERE id = ?", (cur.lastrowid,)
+                ).fetchone()
+                created_ids.append(int(row["id"]))
+            else:
+                existing_ids.append(int(row["id"]))
+            if marker is None:
+                conn.execute(
+                    "INSERT INTO seed_markers(seed_key, market_id) VALUES (?, ?)",
+                    (spec.key, row["id"]),
+                )
+            else:
+                conn.execute(
+                    "UPDATE seed_markers SET market_id = ? WHERE seed_key = ?",
+                    (row["id"], spec.key),
+                )
+            by_key[spec.key] = market_to_dict(row)
+
+        markets = [by_key[spec.key] for spec in SEED_MARKETS]
+        return {
+            "created_market_ids": created_ids,
+            "existing_market_ids": existing_ids,
+            "markets": markets,
+            "mm_quoting": True,
+        }
+
+    return run_tx(_do, db_path=path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Idempotently seed demo markets.")
+    parser.add_argument("--db-path", default=None, help="SQLite path (default: DB_PATH)")
+    args = parser.parse_args(argv)
+    result = seed_demo_markets(args.db_path)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

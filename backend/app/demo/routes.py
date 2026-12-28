@@ -43,7 +43,7 @@ def _with_banner(payload: dict[str, object]) -> dict[str, object]:
 
 
 def register_demo_routes(app: FastAPI) -> None:
-    router = APIRouter(prefix="/demo", tags=["demo"])
+    router = APIRouter(prefix="/api/demo", tags=["demo"])
 
     @router.post("/deposit")
     async def demo_deposit(
@@ -98,7 +98,7 @@ def register_demo_routes(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _demo_http_handler(request: Request, exc: StarletteHTTPException):
-        if not request.url.path.startswith("/demo"):
+        if not request.url.path.startswith("/api/demo"):
             return await http_exception_handler(request, exc)
         content = {"detail": exc.detail, "demo": True, "label": "DEMO"}
         return JSONResponse(
@@ -109,7 +109,7 @@ def register_demo_routes(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _demo_validation_handler(request: Request, exc: RequestValidationError):
-        if not request.url.path.startswith("/demo"):
+        if not request.url.path.startswith("/api/demo"):
             return await request_validation_exception_handler(request, exc)
         errors = jsonable_encoder(exc.errors())
         return JSONResponse(

@@ -155,7 +155,7 @@ def wait_health(base_url: str, proc: subprocess.Popen, timeout: float = 30.0) ->
 def login(base_url: str, telegram_id: int) -> tuple[int, str]:
     with httpx.Client(base_url=base_url, timeout=10.0) as client:
         r = client.post(
-            "/auth/telegram", json={"init_data": sign_init_data(telegram_id)}
+            "/api/auth/telegram", json={"init_data": sign_init_data(telegram_id)}
         )
         r.raise_for_status()
         body = r.json()
@@ -214,7 +214,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
         wait_health(base_url, proc)
         with httpx.Client(base_url=base_url, timeout=10.0) as admin:
             r = admin.post(
-                "/admin/markets",
+                "/api/admin/markets",
                 json={
                     "question": "Load test market?",
                     "resolution_source": "load test source A",
@@ -229,7 +229,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
             login(base_url, 810_000 + i) for i in range(args.workers)
         ]
         with httpx.Client(base_url=base_url, timeout=10.0) as client:
-            metrics_before = client.get("/debug/metrics").json()
+            metrics_before = client.get("/api/debug/metrics").json()
 
         lock = threading.Lock()
         latencies: list[float] = []
@@ -281,7 +281,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
                             }
                             t0 = time.perf_counter()
                             resp = client.post(
-                                f"/markets/{market_id}/orders", json=payload
+                                f"/api/markets/{market_id}/orders", json=payload
                             )
                             elapsed = (time.perf_counter() - t0) * 1000.0
                             record("place", resp.status_code, elapsed)
@@ -297,19 +297,19 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
                             mid, oid = open_deque.popleft()
                             t0 = time.perf_counter()
                             resp = client.post(
-                                f"/markets/{mid}/orders/{oid}/cancel",
+                                f"/api/markets/{mid}/orders/{oid}/cancel",
                                 json={"account_id": account_id},
                             )
                             elapsed = (time.perf_counter() - t0) * 1000.0
                             record("cancel", resp.status_code, elapsed)
                         elif roll < 0.94:
                             t0 = time.perf_counter()
-                            resp = client.get(f"/markets/{market_id}/book")
+                            resp = client.get(f"/api/markets/{market_id}/book")
                             elapsed = (time.perf_counter() - t0) * 1000.0
                             record("book", resp.status_code, elapsed)
                         else:
                             t0 = time.perf_counter()
-                            resp = client.get("/me/portfolio")
+                            resp = client.get("/api/me/portfolio")
                             elapsed = (time.perf_counter() - t0) * 1000.0
                             record("portfolio", resp.status_code, elapsed)
                     except httpx.HTTPError as exc:
@@ -330,7 +330,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
             elapsed_s = time.perf_counter() - start
 
         with httpx.Client(base_url=base_url, timeout=10.0) as client:
-            metrics_after = client.get("/debug/metrics").json()
+            metrics_after = client.get("/api/debug/metrics").json()
     finally:
         stop_server(proc)
 

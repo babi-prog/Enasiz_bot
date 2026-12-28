@@ -137,7 +137,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
         wait_health(base1, proc)
         with httpx.Client(base_url=base1, timeout=10.0) as admin:
             r = admin.post(
-                "/admin/markets", json=_market_body(), headers={"X-Admin-Key": ADMIN_KEY}
+                "/api/admin/markets", json=_market_body(), headers={"X-Admin-Key": ADMIN_KEY}
             )
             r.raise_for_status()
             market_id = int(r.json()["id"])
@@ -183,7 +183,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                         )
                     try:
                         resp = client.post(
-                            f"/markets/{market_id}/orders", json=payload
+                            f"/api/markets/{market_id}/orders", json=payload
                         )
                         if resp.status_code == 200:
                             with lock:
@@ -248,7 +248,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
         wait_health(base2, proc2)
         with httpx.Client(base_url=base2, timeout=10.0) as client:
             health = client.get("/health")
-            metrics = client.get("/debug/metrics")
+            metrics = client.get("/api/debug/metrics")
             post_ops["health_after_restart"] = health.status_code
             post_ops["metrics_after_restart"] = metrics.status_code
 
@@ -259,7 +259,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                 headers = {"Authorization": f"Bearer {rec['token']}"}
                 payload = rec["payload"]
                 r1 = client.post(
-                    f"/markets/{market_id}/orders", json=payload, headers=headers
+                    f"/api/markets/{market_id}/orders", json=payload, headers=headers
                 )
                 if r1.status_code != 200:
                     retry_failures.append({"cid": cid, "status": r1.status_code})
@@ -273,7 +273,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                     else:
                         replay_mismatch_cids.append(cid)
                 r2 = client.post(
-                    f"/markets/{market_id}/orders", json=payload, headers=headers
+                    f"/api/markets/{market_id}/orders", json=payload, headers=headers
                 )
                 if r2.status_code != 200 or r2.json() != body1:
                     double_retry_mismatch.append(cid)
@@ -284,7 +284,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
             h0 = {"Authorization": f"Bearer {tok0}"}
             h1 = {"Authorization": f"Bearer {tok1}"}
             r_a = client.post(
-                f"/markets/{market_id}/orders",
+                f"/api/markets/{market_id}/orders",
                 json={
                     "account_id": aid0,
                     "client_order_id": f"post-{uuid.uuid4().hex[:8]}",
@@ -296,7 +296,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                 headers=h0,
             )
             r_b = client.post(
-                f"/markets/{market_id}/orders",
+                f"/api/markets/{market_id}/orders",
                 json={
                     "account_id": aid1,
                     "client_order_id": f"post-{uuid.uuid4().hex[:8]}",
@@ -308,7 +308,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                 headers=h1,
             )
             r_rest = client.post(
-                f"/markets/{market_id}/orders",
+                f"/api/markets/{market_id}/orders",
                 json={
                     "account_id": aid0,
                     "client_order_id": f"post-{uuid.uuid4().hex[:8]}",
@@ -323,14 +323,14 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
             rest_id = r_rest.json()["order"]["id"] if rest_ok else None
             if rest_id is not None:
                 r_cancel = client.post(
-                    f"/markets/{market_id}/orders/{rest_id}/cancel",
+                    f"/api/markets/{market_id}/orders/{rest_id}/cancel",
                     json={"account_id": aid0},
                     headers=h0,
                 )
             else:
                 r_cancel = None
             r_resolve = client.post(
-                f"/admin/markets/{market_id}/resolve",
+                f"/api/admin/markets/{market_id}/resolve",
                 json={"resolution": "VOID"},
                 headers={"X-Admin-Key": ADMIN_KEY},
             )
@@ -347,7 +347,7 @@ def run_crash(args: argparse.Namespace) -> dict[str, object]:
                     "resolve_body": r_resolve.json().get("resolved")
                     if r_resolve.status_code == 200
                     else None,
-                    "book_after": client.get(f"/markets/{market_id}/book").status_code,
+                    "book_after": client.get(f"/api/markets/{market_id}/book").status_code,
                 }
             )
     finally:

@@ -38,7 +38,11 @@ def test_health_is_public_and_does_not_write_database(tmp_path: Path) -> None:
     with TestClient(app) as client:
         response = client.get("/health")
         assert response.status_code == 200
-        assert response.json() == {"status": "ok", "db_path": "health.db"}
+        assert response.json() == {
+            "status": "ok",
+            "db_path": "health.db",
+            "sync_mode": "FULL",
+        }
         assert client.get("/health", headers={"Origin": "https://evil.example"}).status_code == 200
 
     conn = connect(db_path)
@@ -58,7 +62,7 @@ def test_cors_allows_only_configured_origins(tmp_path: Path) -> None:
         assert allowed.headers["access-control-allow-origin"] != "*"
 
         preflight = client.options(
-            "/markets",
+            "/api/markets",
             headers={
                 "Origin": "http://127.0.0.1:5173",
                 "Access-Control-Request-Method": "GET",
@@ -72,7 +76,7 @@ def test_cors_allows_only_configured_origins(tmp_path: Path) -> None:
         assert "access-control-allow-origin" not in rejected.headers
 
         rejected_preflight = client.options(
-            "/markets",
+            "/api/markets",
             headers={
                 "Origin": "https://evil.example",
                 "Access-Control-Request-Method": "GET",
@@ -95,7 +99,7 @@ def test_cors_ethiodeploy_origin_is_configured_exactly(tmp_path: Path) -> None:
         assert "Retry-After" in response.headers["access-control-expose-headers"]
 
         preflight = client.options(
-            "/markets/1/orders",
+            "/api/markets/1/orders",
             headers={
                 "Origin": "https://enasiz.ethiodeploy.app",
                 "Access-Control-Request-Method": "POST",

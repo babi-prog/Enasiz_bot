@@ -78,14 +78,14 @@ def test_flag_off_routes_404_and_core_import_isolation(tmp_path: Path) -> None:
     app = _app(db_path, enabled=False)
     with TestClient(app) as client:
         r = client.post(
-            "/demo/deposit",
+            "/api/demo/deposit",
             json={"account_id": 1, "amount_mu": 1000, "idempotency_key": "k"},
         )
         assert r.status_code == 404
-        r2 = client.post("/demo/webhook", json={"ref": "x", "status": "confirmed"})
+        r2 = client.post("/api/demo/webhook", json={"ref": "x", "status": "confirmed"})
         assert r2.status_code == 404
         paths = client.get("/openapi.json").json()["paths"]
-        assert not any(p.startswith("/demo") for p in paths)
+        assert not any(p.startswith("/api/demo") for p in paths)
 
     conn = connect(db_path)
     try:
@@ -115,7 +115,7 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
     with TestClient(app) as client:
         for bad in (0, -1, 10_000_001, 1.5, "100", True, None):
             r = client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={"account_id": account_id, "amount_mu": bad, "idempotency_key": "cap"},
                 headers=_auth(account_id),
             )
@@ -124,7 +124,7 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
             assert body["demo"] is True and body["label"] == "DEMO"
         for good in (1, 10_000_000):
             r = client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={
                     "account_id": account_id,
                     "amount_mu": good,
@@ -139,14 +139,14 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
             assert body["amount_mu"] == good
         # empty idempotency key is rejected
         r = client.post(
-            "/demo/deposit",
+            "/api/demo/deposit",
             json={"account_id": account_id, "amount_mu": 100, "idempotency_key": ""},
             headers=_auth(account_id),
         )
         assert r.status_code == 422
         # unknown account
         r = client.post(
-            "/demo/deposit",
+            "/api/demo/deposit",
             json={"account_id": 999999, "amount_mu": 100, "idempotency_key": "nobody"},
             headers=_auth(999999),
         )
@@ -160,12 +160,12 @@ def test_idempotency_same_and_conflict(tmp_path: Path) -> None:
     app = _app(db_path)
     with TestClient(app) as client:
         payload = {"account_id": account_id, "amount_mu": 7000, "idempotency_key": "same"}
-        first = client.post("/demo/deposit", json=payload, headers=_auth(account_id))
-        second = client.post("/demo/deposit", json=payload, headers=_auth(account_id))
+        first = client.post("/api/demo/deposit", json=payload, headers=_auth(account_id))
+        second = client.post("/api/demo/deposit", json=payload, headers=_auth(account_id))
         assert first.status_code == second.status_code == 200
         assert first.json()["ref"] == second.json()["ref"]
         conflict = client.post(
-            "/demo/deposit", json={**payload, "amount_mu": 7001}, headers=_auth(account_id)
+            "/api/demo/deposit", json={**payload, "amount_mu": 7001}, headers=_auth(account_id)
         )
         assert conflict.status_code == 409
         body = conflict.json()
@@ -201,7 +201,7 @@ def test_webhook_unknown_and_secret(tmp_path: Path) -> None:
     app = _app(db_path)
     with TestClient(app) as client:
         r = client.post(
-            "/demo/webhook",
+            "/api/demo/webhook",
             json={"ref": "missing", "status": "confirmed"},
             headers={"X-Demo-Webhook-Secret": SECRET},
         )
@@ -209,14 +209,14 @@ def test_webhook_unknown_and_secret(tmp_path: Path) -> None:
         assert r.json()["demo"] is True and r.json()["label"] == "DEMO"
         for headers in ({}, {"X-Demo-Webhook-Secret": "wrong"}):
             r = client.post(
-                "/demo/webhook",
+                "/api/demo/webhook",
                 json={"ref": record["ref"], "status": "confirmed"},
                 headers=headers,
             )
             assert r.status_code == 403
             assert r.json()["demo"] is True and r.json()["label"] == "DEMO"
         r = client.post(
-            "/demo/webhook",
+            "/api/demo/webhook",
             json={"ref": record["ref"], "status": "bogus"},
             headers={"X-Demo-Webhook-Secret": SECRET},
         )
@@ -327,7 +327,7 @@ def test_restart_recovery_and_scheduler(tmp_path: Path) -> None:
     app = _app(db_path, delay_ms=40, ttl_ms=5_000)
     with TestClient(app) as client:
         r = client.post(
-            "/demo/deposit",
+            "/api/demo/deposit",
             json={"account_id": account_id, "amount_mu": 20_000, "idempotency_key": "boot"},
             headers=_auth(account_id),
         )
@@ -369,8 +369,8 @@ def test_webhook_http_confirms_and_is_idempotent(tmp_path: Path) -> None:
     with TestClient(app) as client:
         payload = {"ref": record["ref"], "status": "confirmed"}
         headers = {"X-Demo-Webhook-Secret": SECRET}
-        r1 = client.post("/demo/webhook", json=payload, headers=headers)
-        r2 = client.post("/demo/webhook", json={**payload, "status": "failed"}, headers=headers)
+        r1 = client.post("/api/demo/webhook", json=payload, headers=headers)
+        r2 = client.post("/api/demo/webhook", json={**payload, "status": "failed"}, headers=headers)
         assert r1.status_code == r2.status_code == 200
         assert r1.json()["state"] == "confirmed"
         assert r2.json()["state"] == "confirmed"
@@ -427,21 +427,21 @@ def test_api_text_never_uses_banned_terms(tmp_path: Path) -> None:
     with TestClient(app) as client:
         texts.append(client.get("/openapi.json").text)
         ok = client.post(
-            "/demo/deposit",
+            "/api/demo/deposit",
             json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "scan"},
             headers=_auth(account_id),
         ).json()
         ref = ok["ref"]
         texts.append(
             client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={"account_id": account_id, "amount_mu": "x", "idempotency_key": "scan"},
                 headers=_auth(account_id),
             ).text
         )
         texts.append(
             client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "other"},
                 headers=_auth(account_id),
             ).text
@@ -449,7 +449,7 @@ def test_api_text_never_uses_banned_terms(tmp_path: Path) -> None:
         # conflict 409
         texts.append(
             client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={"account_id": account_id, "amount_mu": 1001, "idempotency_key": "scan"},
                 headers=_auth(account_id),
             ).text
@@ -457,25 +457,25 @@ def test_api_text_never_uses_banned_terms(tmp_path: Path) -> None:
         # auth failures on user route
         texts.append(
             client.post(
-                "/demo/deposit",
+                "/api/demo/deposit",
                 json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "noauth"},
             ).text
         )
         texts.append(
             client.post(
-                "/demo/webhook",
+                "/api/demo/webhook",
                 json={"ref": ref, "status": "confirmed"},
                 headers={"X-Demo-Webhook-Secret": "nope"},
             ).text
         )
         texts.append(
             client.post(
-                "/demo/webhook",
+                "/api/demo/webhook",
                 json={"ref": "nope", "status": "confirmed"},
                 headers={"X-Demo-Webhook-Secret": SECRET},
             ).text
         )
-        texts.append(client.get("/demo/unknown").text)
+        texts.append(client.get("/api/demo/unknown").text)
     for text in texts:
         match = BANNED.search(text)
         assert match is None, f"banned term {match.group(0)!r} in API text"

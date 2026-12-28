@@ -190,7 +190,7 @@ def test_app_matcher_uses_long_lived_writer_and_closes_on_shutdown(tmp_path) -> 
         assert writer is not None
         assert matcher.writer_mode == "long-lived"
         created = client.post(
-            "/admin/markets",
+            "/api/admin/markets",
             json={
                 "question": "Writer?",
                 "resolution_source": "source A",
@@ -202,7 +202,7 @@ def test_app_matcher_uses_long_lived_writer_and_closes_on_shutdown(tmp_path) -> 
         market_id = created.json()["id"]
         # Wait for the admin-create requote (skipped without bot), then place an order.
         r = client.post(
-            f"/markets/{market_id}/orders",
+            f"/api/markets/{market_id}/orders",
             json={
                 "account_id": account_id,
                 "client_order_id": "writer-1",
@@ -214,7 +214,7 @@ def test_app_matcher_uses_long_lived_writer_and_closes_on_shutdown(tmp_path) -> 
             headers=headers,
         )
         assert r.status_code == 200, r.text
-        stats = client.get("/debug/metrics").json()["matcher"]
+        stats = client.get("/api/debug/metrics").json()["matcher"]
         assert stats["writer"]["mode"] == "long-lived"
         assert stats["writer"]["connected"] == 1
         assert stats["writer"]["opens"] == 1
@@ -253,9 +253,9 @@ def test_app_matcher_per_tx_mode_opens_and_closes_per_command(tmp_path) -> None:
                 db_path=db_path,
             )["id"]
         )
-        before = client.get("/debug/metrics").json()
+        before = client.get("/api/debug/metrics").json()
         r = client.post(
-            f"/markets/{market_id}/orders",
+            f"/api/markets/{market_id}/orders",
             json={
                 "account_id": account_id,
                 "client_order_id": "pertx-1",
@@ -267,7 +267,7 @@ def test_app_matcher_per_tx_mode_opens_and_closes_per_command(tmp_path) -> None:
             headers=headers,
         )
         assert r.status_code == 200, r.text
-        after = client.get("/debug/metrics").json()
+        after = client.get("/api/debug/metrics").json()
         assert after["matcher"]["writer"]["mode"] == "per-tx"
         assert after["matcher"]["writer"]["connected"] == 0
         assert after["matcher"]["writer"]["opens"] == 0
