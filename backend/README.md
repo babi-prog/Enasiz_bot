@@ -19,6 +19,8 @@ Environment variables (see `.env.example`):
 - `JWT_SECRET` - HS256 signing secret
 - `ADMIN_KEY` - admin key for `X-Admin-Key`
 - `DEBUG_METRICS` - `true` to expose `/debug/metrics` (default `false`)
+- `SQLITE_SYNCHRONOUS` - SQLite `PRAGMA synchronous` mode: `FULL` (default) or `NORMAL`
+  (experiment only; `NORMAL` may lose last committed transactions on OS crash/power loss)
 
 ## Run
 

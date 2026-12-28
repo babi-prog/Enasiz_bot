@@ -71,7 +71,9 @@ def sign_init_data(telegram_id: int, bot_token: str = BOT_TOKEN) -> str:
     return urlencode({**fields, "hash": signature})
 
 
-def start_server(db_path: str, port: int, log_path: str) -> subprocess.Popen:
+def start_server(
+    db_path: str, port: int, log_path: str, synchronous: str = "FULL"
+) -> subprocess.Popen:
     env = os.environ.copy()
     env.update(
         {
@@ -84,6 +86,7 @@ def start_server(db_path: str, port: int, log_path: str) -> subprocess.Popen:
             "JWT_SECRET": JWT_SECRET,
             "ADMIN_KEY": ADMIN_KEY,
             "DEBUG_METRICS": "true",
+            "SQLITE_SYNCHRONOUS": synchronous,
             "PYTHONPATH": str(BACKEND_DIR),
         }
     )
@@ -176,6 +179,18 @@ def db_checks(db_path: str) -> dict[str, object]:
     }
 
 
+def _window_delta(before: dict[str, object], after: dict[str, object]) -> dict[str, object]:
+    """Avg over the traffic window from counter deltas; max is process lifetime."""
+    count = int(after["count"]) - int(before["count"])  # type: ignore[arg-type]
+    delta_sum = float(after["sum_ms"]) - float(before["sum_ms"])  # type: ignore[arg-type]
+    return {
+        "count": count,
+        "sum_ms": round(delta_sum, 3),
+        "avg_ms": round(delta_sum / count, 3) if count else 0.0,
+        "max_ms_lifetime": after["max_ms"],
+    }
+
+
 def run_load(args: argparse.Namespace) -> dict[str, object]:
     tmpdir = tempfile.mkdtemp(prefix="enasiz-load-")
     db_path = os.path.abspath(args.db or os.path.join(tmpdir, "load.db"))
@@ -183,7 +198,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
     port = args.port or free_port()
     base_url = f"http://127.0.0.1:{port}"
 
-    proc = start_server(db_path, port, log_path)
+    proc = start_server(db_path, port, log_path, synchronous=args.sync_mode)
     try:
         wait_health(base_url, proc)
         with httpx.Client(base_url=base_url, timeout=10.0) as admin:
@@ -322,13 +337,40 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
     }
     place_200 = status_by_kind.get("place", Counter()).get("200", 0)
     cancel_200 = status_by_kind.get("cancel", Counter()).get("200", 0)
+    reported_sync = metrics_after["db"]["synchronous"]
+    timing_window = {
+        "note": (
+            "avg_ms is from counter deltas over the traffic window; "
+            "max_ms_lifetime is cumulative since server start"
+        ),
+        "matcher_queue_wait_ms": _window_delta(
+            metrics_before["matcher"]["queue_wait_ms"],
+            metrics_after["matcher"]["queue_wait_ms"],
+        ),
+        "matcher_exec_ms": _window_delta(
+            metrics_before["matcher"]["exec_ms"], metrics_after["matcher"]["exec_ms"]
+        ),
+        "db_tx_open_ms": _window_delta(
+            metrics_before["db"]["tx_open_ms"], metrics_after["db"]["tx_open_ms"]
+        ),
+        "db_tx_exec_ms": _window_delta(
+            metrics_before["db"]["tx_exec_ms"], metrics_after["db"]["tx_exec_ms"]
+        ),
+        "db_tx_commit_ms": _window_delta(
+            metrics_before["db"]["tx_commit_ms"], metrics_after["db"]["tx_commit_ms"]
+        ),
+        "db_tx_total_ms": _window_delta(
+            metrics_before["db"]["tx_total_ms"], metrics_after["db"]["tx_total_ms"]
+        ),
+    }
 
     summary: dict[str, object] = {
         "config": {
             "duration_s": args.duration,
             "workers": args.workers,
             "seed": args.seed,
-            "sync_mode": "FULL",
+            "sqlite_synchronous_requested": args.sync_mode,
+            "sync_mode": reported_sync,
             "journal_mode": checks["journal_mode"],
             "server": "uvicorn --workers 1 (single asyncio.Queue + single matcher worker)",
         },
@@ -352,6 +394,7 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
         "statuses": dict(sorted(flat_statuses.items())),
         "statuses_by_kind": breakdown,
         "transport_errors": dict(transport_errors),
+        "timing_window": timing_window,
         "debug_metrics": {
             "delta_matcher_processed": metrics_after["matcher"]["processed"]
             - metrics_before["matcher"]["processed"],
@@ -372,6 +415,8 @@ def run_load(args: argparse.Namespace) -> dict[str, object]:
         and not transport_errors
         and flat_statuses.get("503", 0) == 0
         and all(int(code) < 500 for code in flat_statuses)
+        and reported_sync == args.sync_mode
+        and metrics_before["db"]["synchronous"] == args.sync_mode
     )
     summary["ok"] = ok
     return summary
@@ -382,6 +427,12 @@ def main() -> int:
     parser.add_argument("--duration", type=float, default=10.0, help="seconds of traffic")
     parser.add_argument("--workers", type=int, default=16, help="concurrent users/workers")
     parser.add_argument("--seed", type=int, default=42, help="base RNG seed")
+    parser.add_argument(
+        "--sync-mode",
+        choices=("FULL", "NORMAL"),
+        default="FULL",
+        help="SQLite synchronous mode passed to the server via SQLITE_SYNCHRONOUS",
+    )
     parser.add_argument("--db", default=None, help="optional DB path (default: temp DB)")
     parser.add_argument("--port", type=int, default=0, help="optional port (default: free port)")
     args = parser.parse_args()

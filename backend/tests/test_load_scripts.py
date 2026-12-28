@@ -4,6 +4,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.auth import validate_init_data
 
 LOAD_DIR = Path(__file__).resolve().parent.parent / "load"
@@ -20,12 +22,14 @@ def test_run_load_init_data_helper_is_accepted_by_auth() -> None:
     assert result.telegram_id == 123456789
 
 
-def test_run_load_smoke(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["FULL", "NORMAL"])
+def test_run_load_smoke(tmp_path: Path, mode: str) -> None:
     args = argparse.Namespace(
         duration=0.6,
         workers=2,
         seed=1,
-        db=str(tmp_path / "smoke_load.db"),
+        sync_mode=mode,
+        db=str(tmp_path / f"smoke_load_{mode}.db"),
         port=0,
     )
     summary = run_load.run_load(args)
@@ -34,7 +38,13 @@ def test_run_load_smoke(tmp_path: Path) -> None:
     assert summary["db"]["journal_mode"] == "wal"
     assert summary["db"]["invariant_problems"] == []
     assert summary["throughput"]["total_requests"] > 0
-    assert summary["config"]["sync_mode"] == "FULL"
+    assert summary["config"]["sync_mode"] == mode
+    assert summary["config"]["sqlite_synchronous_requested"] == mode
+    timing = summary["timing_window"]
+    assert timing["matcher_queue_wait_ms"]["count"] > 0
+    assert timing["matcher_exec_ms"]["count"] > 0
+    assert timing["db_tx_exec_ms"]["count"] > 0
+    assert timing["db_tx_commit_ms"]["count"] > 0
 
 
 def test_crash_test_smoke(tmp_path: Path) -> None:

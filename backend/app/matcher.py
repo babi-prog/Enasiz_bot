@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import time
 from collections import deque
 
 from .db import run_tx
@@ -536,6 +537,12 @@ class Matcher:
         self._pending_requotes: deque[int] = deque()
         self._task: asyncio.Task | None = None
         self.processed = 0
+        self._queue_wait_count = 0
+        self._queue_wait_sum_ms = 0.0
+        self._queue_wait_max_ms = 0.0
+        self._exec_count = 0
+        self._exec_sum_ms = 0.0
+        self._exec_max_ms = 0.0
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._worker())
@@ -550,25 +557,50 @@ class Matcher:
             self._task = None
 
     def schedule_requote(self, market_id: int) -> None:
-        cmd: dict[str, object] = {"type": "MM_REQUOTE", "market_id": market_id, "future": None}
+        cmd: dict[str, object] = {
+            "type": "MM_REQUOTE",
+            "market_id": market_id,
+            "future": None,
+            "_enqueued_at": time.perf_counter(),
+        }
         try:
             self.queue.put_nowait(cmd)
         except asyncio.QueueFull:
             self._pending_requotes.append(market_id)
 
-    def stats(self) -> dict[str, int]:
+    @staticmethod
+    def _timing_dict(count: int, total_ms: float, max_ms: float) -> dict[str, object]:
+        return {
+            "count": count,
+            "sum_ms": round(total_ms, 3),
+            "avg_ms": round(total_ms / count, 3) if count else 0.0,
+            "max_ms": round(max_ms, 3),
+        }
+
+    def stats(self) -> dict[str, object]:
         return {
             "processed": self.processed,
             "queue_size": self.queue.qsize(),
             "queue_maxsize": self.queue.maxsize,
             "pending_requotes": len(self._pending_requotes),
             "worker_alive": int(self._task is not None and not self._task.done()),
+            "queue_wait_ms": self._timing_dict(
+                self._queue_wait_count, self._queue_wait_sum_ms, self._queue_wait_max_ms
+            ),
+            "exec_ms": self._timing_dict(
+                self._exec_count, self._exec_sum_ms, self._exec_max_ms
+            ),
         }
 
     async def submit(self, cmd_type: str, **payload: object) -> dict:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict] = loop.create_future()
-        cmd: dict[str, object] = {"type": cmd_type, "future": fut, **payload}
+        cmd: dict[str, object] = {
+            "type": cmd_type,
+            "future": fut,
+            "_enqueued_at": time.perf_counter(),
+            **payload,
+        }
         try:
             self.queue.put_nowait(cmd)
         except asyncio.QueueFull as exc:
@@ -580,7 +612,12 @@ class Matcher:
             while self._pending_requotes and not self.queue.full():
                 market_id = self._pending_requotes.popleft()
                 self.queue.put_nowait(
-                    {"type": "MM_REQUOTE", "market_id": market_id, "future": None}
+                    {
+                        "type": "MM_REQUOTE",
+                        "market_id": market_id,
+                        "future": None,
+                        "_enqueued_at": time.perf_counter(),
+                    }
                 )
             cmd = await self.queue.get()
             try:
@@ -590,6 +627,14 @@ class Matcher:
 
     async def _run_one(self, cmd: dict[str, object]) -> None:
         fut = cmd.get("future")
+        started = time.perf_counter()
+        enqueued = cmd.get("_enqueued_at")
+        if isinstance(enqueued, (int, float)):
+            wait_ms = max(0.0, (started - float(enqueued)) * 1000.0)
+            self._queue_wait_count += 1
+            self._queue_wait_sum_ms += wait_ms
+            if wait_ms > self._queue_wait_max_ms:
+                self._queue_wait_max_ms = wait_ms
         try:
             result = await asyncio.to_thread(
                 process_command, self.db_path, cmd, self.mm_bot_id
@@ -608,3 +653,9 @@ class Matcher:
         except Exception as exc:  # a failed command must not kill the worker
             if isinstance(fut, asyncio.Future) and not fut.done():
                 fut.set_exception(exc)
+        finally:
+            exec_ms = (time.perf_counter() - started) * 1000.0
+            self._exec_count += 1
+            self._exec_sum_ms += exec_ms
+            if exec_ms > self._exec_max_ms:
+                self._exec_max_ms = exec_ms

@@ -9,6 +9,16 @@ from pathlib import Path
 
 _TRUE = {"1", "true", "yes", "on"}
 
+SYNCHRONOUS_MODES = ("FULL", "NORMAL")
+
+
+def parse_synchronous(raw: str | None) -> str:
+    """Return the validated SQLite synchronous mode (FULL default)."""
+    value = (raw or "").strip().upper() or "FULL"
+    if value not in SYNCHRONOUS_MODES:
+        raise ValueError("SQLITE_SYNCHRONOUS must be FULL or NORMAL")
+    return value
+
 
 def _load_dotenv(path: Path) -> None:
     """Minimal .env loader: sets only keys not already present in the environment."""
@@ -40,6 +50,7 @@ class Settings:
     jwt_secret: str
     admin_key: str
     debug_metrics: bool
+    sqlite_synchronous: str = "FULL"
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:
@@ -53,6 +64,7 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         jwt_secret=os.environ.get("JWT_SECRET", ""),
         admin_key=os.environ.get("ADMIN_KEY", ""),
         debug_metrics=_flag("DEBUG_METRICS", False),
+        sqlite_synchronous=parse_synchronous(os.environ.get("SQLITE_SYNCHRONOUS")),
     )
 
 
