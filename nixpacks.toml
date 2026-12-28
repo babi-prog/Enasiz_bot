@@ -1,0 +1,21 @@
+# enasiz: Node frontend + Python backend in one container (EthioDeploy Free).
+# Dashboard overrides must not repeat `npm ci` in the build command:
+# the install phase already runs it, and repeating it crashes EBUSY on the
+# mounted node_modules/.cache directory.
+
+providers = ["...", "python"]
+
+[phases.setup]
+nixPkgs = ["...", "python312"]
+
+[phases.install]
+cmds = [
+  "npm ci",
+  "python -m pip install -r backend/requirements.txt",
+]
+
+[phases.build]
+cmds = ["npm run build"]
+
+[start]
+cmd = "python backend/run.py"
