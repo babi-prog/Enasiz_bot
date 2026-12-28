@@ -1,0 +1,51 @@
+# Enasiz backend prototype
+
+Standalone FastAPI + SQLite (WAL) backend prototype. **Demo money only (integer "mu", 1000 mu = 1 point). Mock gateway only. No real rails, no withdrawals.**
+
+## Setup (PowerShell, from `backend/`)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env   # then fill in local values
+```
+
+Environment variables (see `.env.example`):
+
+- `DB_PATH` - path to the single SQLite file (default `enasiz.db`)
+- `DEMO_DEPOSITS_ENABLED` - `true` to register demo routes (default `false`)
+- `DEMO_WEBHOOK_SECRET` - shared secret for `X-Demo-Webhook-Secret`
+- `BOT_TOKEN` - Telegram bot token (fake value for tests)
+- `JWT_SECRET` - HS256 signing secret
+- `ADMIN_KEY` - admin key for `X-Admin-Key`
+- `DEBUG_METRICS` - `true` to expose `/debug/metrics` (default `false`)
+
+## Run
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Run exactly one worker process (single asyncio.Queue + single matcher worker).
+
+## Test / lint
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check .
+```
+
+## Invariants checker
+
+```powershell
+.\.venv\Scripts\python.exe -m app.invariants path\to\enasiz.db
+```
+
+## Load and crash experiments
+
+```powershell
+.\.venv\Scripts\python.exe load\run_load.py
+.\.venv\Scripts\python.exe load\crash_test.py
+```
+
+See `LOAD_REPORT.md` for measured results.
