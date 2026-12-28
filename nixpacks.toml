@@ -5,9 +5,6 @@
 
 providers = ["...", "python"]
 
-[phases.setup]
-nixPkgs = ["...", "python312"]
-
 [phases.install]
 cmds = [
   "npm ci",
