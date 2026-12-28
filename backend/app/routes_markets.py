@@ -1,0 +1,163 @@
+"""HTTP routes for markets, orders, admin actions. Auth for user routes is added in Phase 4."""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+from typing import Literal
+
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+
+from . import markets
+from .errors import ApiError, QueueFullError
+
+
+class MarketCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: StrictStr
+    resolution_source: StrictStr
+    fallback_source: StrictStr
+
+
+class ResolveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resolution: Literal["YES", "NO", "VOID"]
+
+
+class OrderCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: StrictInt
+    client_order_id: StrictStr = Field(min_length=1, max_length=128)
+    outcome: Literal["YES", "NO"]
+    action: Literal["BUY", "SELL"]
+    price_mu: StrictInt
+    qty: StrictInt
+
+
+class CancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: StrictInt
+
+
+def _require_admin(request: Request, provided: str | None) -> None:
+    cfg = request.app.state.settings
+    expected = cfg.admin_key.encode("utf-8")
+    if not expected:
+        raise HTTPException(status_code=503, detail="admin is not configured")
+    if not provided or not hmac.compare_digest(expected, provided.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="invalid admin key")
+
+
+def _to_http(exc: Exception) -> HTTPException:
+    if isinstance(exc, ApiError):
+        return HTTPException(status_code=exc.status_code, detail=exc.detail)
+    if isinstance(exc, QueueFullError):
+        return HTTPException(status_code=503, detail="order queue is full")
+    raise exc
+
+
+def register_market_routes(app: FastAPI) -> None:
+    router = APIRouter()
+
+    @router.post("/admin/markets")
+    async def admin_create_market(
+        body: MarketCreateRequest,
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        cfg = request.app.state.settings
+        try:
+            market = await asyncio.to_thread(
+                markets.create_market,
+                cfg.db_path,
+                body.question,
+                body.resolution_source,
+                body.fallback_source,
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        request.app.state.matcher.schedule_requote(int(market["id"]))
+        return JSONResponse(status_code=200, content=market)
+
+    @router.post("/admin/markets/{market_id}/resolve")
+    async def admin_resolve_market(
+        market_id: int,
+        body: ResolveRequest,
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        try:
+            result = await request.app.state.matcher.submit(
+                "RESOLVE", market_id=market_id, resolution=body.resolution
+            )
+        except (ApiError, QueueFullError) as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=result)
+
+    @router.get("/markets")
+    async def list_markets(request: Request) -> JSONResponse:
+        cfg = request.app.state.settings
+        result = await asyncio.to_thread(markets.list_markets, cfg.db_path)
+        return JSONResponse(status_code=200, content=result)
+
+    @router.get("/markets/{market_id}")
+    async def get_market(market_id: int, request: Request) -> JSONResponse:
+        cfg = request.app.state.settings
+        try:
+            market = await asyncio.to_thread(markets.get_market, cfg.db_path, market_id)
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=market)
+
+    @router.get("/markets/{market_id}/book")
+    async def get_book(market_id: int, request: Request) -> JSONResponse:
+        cfg = request.app.state.settings
+        try:
+            book = await asyncio.to_thread(markets.get_book, cfg.db_path, market_id)
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=book)
+
+    @router.post("/markets/{market_id}/orders")
+    async def place_order(
+        market_id: int, body: OrderCreateRequest, request: Request
+    ) -> JSONResponse:
+        try:
+            result = await request.app.state.matcher.submit(
+                "PLACE",
+                account_id=body.account_id,
+                market_id=market_id,
+                client_order_id=body.client_order_id,
+                outcome=body.outcome,
+                action=body.action,
+                price_mu=body.price_mu,
+                qty=body.qty,
+            )
+        except (ApiError, QueueFullError) as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=result)
+
+    @router.post("/markets/{market_id}/orders/{order_id}/cancel")
+    async def cancel_order(
+        market_id: int, order_id: int, body: CancelRequest, request: Request
+    ) -> JSONResponse:
+        try:
+            result = await request.app.state.matcher.submit(
+                "CANCEL",
+                account_id=body.account_id,
+                order_id=order_id,
+                market_id=market_id,
+            )
+        except (ApiError, QueueFullError) as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=result)
+
+    app.include_router(router)

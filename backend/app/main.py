@@ -11,16 +11,36 @@ from fastapi import FastAPI
 
 from .config import Settings, load_settings
 from .db import init_schema
+from .markets import init_markets_schema, list_open_market_ids
+from .matcher import Matcher
+from .routes_markets import register_market_routes
 
 
-def create_app(settings: Settings | None = None, gateway=None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, gateway=None, mm_enabled: bool = True
+) -> FastAPI:
     cfg = settings or load_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_schema(cfg.db_path)
+        init_markets_schema(cfg.db_path)
+
+        matcher = Matcher(cfg.db_path, mm_bot_id=None)
+        app.state.matcher = matcher
+        if mm_enabled:
+            from . import mm_bot
+
+            matcher.mm_bot_id = await asyncio.to_thread(
+                mm_bot.ensure_bot_account, cfg.db_path
+            )
+        await matcher.start()
+        if mm_enabled:
+            for market_id in await asyncio.to_thread(list_open_market_ids, cfg.db_path):
+                matcher.schedule_requote(market_id)
+
         stop_event: asyncio.Event | None = None
-        task: asyncio.Task | None = None
+        demo_task: asyncio.Task | None = None
         if cfg.demo_deposits_enabled:
             # Imported lazily: core startup never touches app.demo when the flag is off.
             from .demo import schema as demo_schema
@@ -32,21 +52,26 @@ def create_app(settings: Settings | None = None, gateway=None) -> FastAPI:
             demo_schema.init_demo_schema(cfg.db_path)
             await asyncio.to_thread(demo_service.process_due, cfg.db_path)
             stop_event = asyncio.Event()
-            task = asyncio.create_task(demo_service.scheduler_loop(cfg.db_path, stop_event))
+            demo_task = asyncio.create_task(demo_service.scheduler_loop(cfg.db_path, stop_event))
             assert isinstance(app.state.gateway, MockGateway)
         try:
             yield
         finally:
             if stop_event is not None:
                 stop_event.set()
-            if task is not None:
-                task.cancel()
+            if demo_task is not None:
+                demo_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
-                    await task
+                    await demo_task
+            await matcher.stop()
 
     app = FastAPI(title="Enasiz backend prototype", lifespan=lifespan)
     app.state.settings = cfg
     app.state.gateway = gateway
+    app.state.matcher = None
+    app.state.mm_enabled = mm_enabled
+
+    register_market_routes(app)
 
     if cfg.demo_deposits_enabled:
         from .demo.gateway import gateway_from_env
