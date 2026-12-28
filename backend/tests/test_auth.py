@@ -187,9 +187,10 @@ def test_auth_telegram_rejects_bad_vectors(tmp_path) -> None:
     bad_user_id = sign_fields(
         {"auth_date": str(now), "user": json.dumps({"id": "9101"}, separators=(",", ":"))}
     )
-    # Stale (>24h) and too far in the future (>60s).
-    stale = build_init_data(user, now - 86_401)
-    too_future = build_init_data(user, now + 61)
+    # Stale (>24h) and too far in the future (>60s); margins keep these robust
+    # against clock drift while the HTTP requests below execute.
+    stale = build_init_data(user, now - 86_500)
+    too_future = build_init_data(user, now + 120)
     # Invalid hash hex / garbage.
     garbage = "user=x&auth_date=1&hash=zzzz"
     no_hash_kw = "auth_date=1&user=%7B%22id%22%3A1%7D"

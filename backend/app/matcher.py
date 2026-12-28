@@ -556,6 +556,15 @@ class Matcher:
         except asyncio.QueueFull:
             self._pending_requotes.append(market_id)
 
+    def stats(self) -> dict[str, int]:
+        return {
+            "processed": self.processed,
+            "queue_size": self.queue.qsize(),
+            "queue_maxsize": self.queue.maxsize,
+            "pending_requotes": len(self._pending_requotes),
+            "worker_alive": int(self._task is not None and not self._task.done()),
+        }
+
     async def submit(self, cmd_type: str, **payload: object) -> dict:
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict] = loop.create_future()

@@ -7,8 +7,9 @@ import contextlib
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
+from . import db
 from .auth import register_auth_routes
 from .config import Settings, load_settings
 from .db import init_schema
@@ -86,6 +87,16 @@ def create_app(
     @app.get("/health")
     async def health() -> dict[str, object]:
         return {"status": "ok", "db_path": os.path.basename(cfg.db_path)}
+
+    if cfg.debug_metrics:
+
+        @app.get("/debug/metrics")
+        async def debug_metrics(request: Request) -> dict[str, object]:
+            matcher = request.app.state.matcher
+            return {
+                "matcher": matcher.stats() if matcher is not None else None,
+                "db": db.metrics_snapshot(),
+            }
 
     return app
 
