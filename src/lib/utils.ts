@@ -4,7 +4,7 @@ import { WebApp } from './telegram'
 import type { Quote } from '../types/market'
 
 export const MU_PER_POINT = 1000
-export const PAYOUT_PER_SHARE_MU = 1000
+export const RETURN_PER_SHARE_MU = 1000
 export const WELCOME_GRANT_MU = 1_000_000
 
 export function cn(...inputs: ClassValue[]): string {
@@ -20,17 +20,17 @@ export function priceToPercent(yesPriceMu: number): number | null {
   if (!isValidPriceMu(yesPriceMu)) return null
   return (yesPriceMu - (yesPriceMu % 10)) / 10
 }
-export function quoteForecast(stake_mu: number, price_mu: number): Quote | null {
-  if (!Number.isSafeInteger(stake_mu) || stake_mu <= 0 || !isValidPriceMu(price_mu)) return null
-  const shares = (stake_mu - (stake_mu % price_mu)) / price_mu // exact floor
+export function quoteForecast(budget_mu: number, price_mu: number): Quote | null {
+  if (!Number.isSafeInteger(budget_mu) || budget_mu <= 0 || !isValidPriceMu(price_mu)) return null
+  const shares = (budget_mu - (budget_mu % price_mu)) / price_mu // exact floor
   if (shares < 1) return null
   const cost_mu = shares * price_mu
-  const payout_mu = shares * PAYOUT_PER_SHARE_MU
+  const return_mu = shares * RETURN_PER_SHARE_MU
   return {
-    stake_mu, price_mu, shares, cost_mu,
-    remainder_mu: stake_mu - cost_mu,
-    payout_mu,
-    profit_mu: payout_mu - cost_mu,
+    budget_mu, price_mu, shares, cost_mu,
+    remainder_mu: budget_mu - cost_mu,
+    return_mu,
+    profit_mu: return_mu - cost_mu,
   }
 }
 export function formatInt(n: number): string {

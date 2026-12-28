@@ -6,6 +6,7 @@ import { LiveStatus } from './components/LiveStatus'
 import { MarketCard } from './components/MarketCard'
 import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
+import { TibebStrip } from './components/TibebStrip'
 import { MARKETS } from './data/markets'
 import { dictionary, type DictKey } from './locales/dictionary'
 import {
@@ -68,7 +69,8 @@ function detectInitialLang(): Lang {
 function App() {
   const modeSelection = useMemo(() => selectDataMode(), [])
   const isLive = modeSelection.mode === 'live'
-  const isMockFallback = modeSelection.reason === 'outside-telegram'
+  const isMock = modeSelection.mode === 'mock'
+  const outsideTelegram = modeSelection.mode === 'outside-telegram'
   const live = useLiveSession(isLive, modeSelection.initData)
 
   const [lang, setLang] = useState<Lang>(detectInitialLang)
@@ -86,7 +88,11 @@ function App() {
   const toastIdRef = useRef(0)
 
   const t = dictionary[lang]
-  const balanceMu = isLive ? (live.data?.balance_mu ?? null) : mockBalanceMu
+  const balanceMu = isLive
+    ? (live.data?.balance_mu ?? null)
+    : isMock
+      ? mockBalanceMu
+      : null
   const livePositionCount =
     live.data?.positions.filter(
       (position) =>
@@ -95,8 +101,8 @@ function App() {
         position.reserved_yes > 0 ||
         position.reserved_no > 0,
     ).length ?? 0
-  const portfolioCount = isLive ? livePositionCount : mockPositions.length
-  const modeBadge = isLive ? t.liveMode : isMockFallback ? t.mockMode : undefined
+  const portfolioCount = isLive ? livePositionCount : isMock ? mockPositions.length : 0
+  const modeBadge = isLive ? t.liveMode : isMock ? t.mockMode : undefined
 
   useEffect(() => {
     try {
@@ -155,7 +161,7 @@ function App() {
 
   async function handleConfirm(side: Side, quote: Quote) {
     if (!sheet) return
-    if (!isLive) {
+    if (isMock) {
       if (
         !Number.isSafeInteger(quote.cost_mu) ||
         quote.cost_mu <= 0 ||
@@ -181,7 +187,7 @@ function App() {
       return
     }
 
-    if (!live.data) return
+    if (!isLive || !live.data) return
     const liveMarket = sheet.market.live
     if (!liveMarket || liveMarket.status !== 'OPEN') return
     if (
@@ -268,13 +274,13 @@ function App() {
     }
   }
 
-  const frameMarkets = isLive ? (live.data?.markets ?? []) : MARKETS
-  const filteredMarkets = isLive
-    ? frameMarkets
-    : frameMarkets.filter((market) => category === 'all' || market.category === category)
-  const orderedMarkets = isLive
-    ? filteredMarkets
-    : [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
+  const frameMarkets = isLive ? (live.data?.markets ?? []) : isMock ? MARKETS : []
+  const filteredMarkets = isMock
+    ? frameMarkets.filter((market) => category === 'all' || market.category === category)
+    : frameMarkets
+  const orderedMarkets = isMock
+    ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
+    : filteredMarkets
 
   const marketsContent = isLive ? (
     live.loading && !live.data ? (
@@ -307,22 +313,24 @@ function App() {
         </div>
       )
     ) : null
-  ) : orderedMarkets.length === 0 ? (
-    <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
-      <p className="font-display text-[17px] font-semibold text-ink">{t.noMarkets}</p>
-    </div>
-  ) : (
-    <div className="mt-4 space-y-4">
-      {orderedMarkets.map((market) => (
-        <MarketCard
-          key={market.id}
-          market={market}
-          lang={lang}
-          onForecast={handleForecast}
-        />
-      ))}
-    </div>
-  )
+  ) : isMock ? (
+    orderedMarkets.length === 0 ? (
+      <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
+        <p className="font-display text-[17px] font-semibold text-ink">{t.noMarkets}</p>
+      </div>
+    ) : (
+      <div className="mt-4 space-y-4">
+        {orderedMarkets.map((market) => (
+          <MarketCard
+            key={market.id}
+            market={market}
+            lang={lang}
+            onForecast={handleForecast}
+          />
+        ))}
+      </div>
+    )
+  ) : null
 
   const portfolioContent = isLive ? (
     live.loading && !live.data ? (
@@ -359,9 +367,9 @@ function App() {
         />
       </>
     ) : null
-  ) : (
+  ) : isMock ? (
     <Portfolio positions={mockPositions} markets={MARKETS} lang={lang} />
-  )
+  ) : null
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-bg font-sans text-ink antialiased selection:bg-gold/30 selection:text-ink">
@@ -374,41 +382,54 @@ function App() {
         />
 
         <main className="flex-1 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4">
-          {isMockFallback && (
-            <div
+          {outsideTelegram ? (
+            <section
               role="status"
-              className="mb-4 flex items-start gap-2 rounded-2xl border border-gold/60 bg-gold/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink"
+              className="mt-4 overflow-hidden rounded-[26px] border border-line bg-surface shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
             >
-              <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" strokeWidth={2.2} />
-              <p>{t.fallbackOutsideTelegram}</p>
-            </div>
-          )}
+              <TibebStrip />
+              <div className="px-5 py-8 text-center">
+                <div
+                  aria-hidden="true"
+                  className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gold/15 text-ink ring-1 ring-gold/40"
+                >
+                  <Info className="h-6 w-6" strokeWidth={2.2} />
+                </div>
+                <h2 className="mt-4 font-display text-[19px] font-semibold leading-snug text-ink">
+                  {t.openInTelegramTitle}
+                </h2>
+                <p className="mt-2 text-[13px] font-medium leading-relaxed text-muted">
+                  {t.openInTelegramBody}
+                </p>
+              </div>
+            </section>
+          ) : (
+            <>
+              {isLive && live.data && (live.stale || live.error) && (
+                <div
+                  role="alert"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
+                >
+                  <span className="min-w-0 flex-1">
+                    {t.stale}
+                    {live.error ? ` · ${live.error}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void live.refresh()
+                    }}
+                    className="min-h-9 rounded-xl border border-terracotta/40 bg-surface px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  >
+                    {t.retry}
+                  </button>
+                </div>
+              )}
 
-          {isLive && live.data && (live.stale || live.error) && (
-            <div
-              role="alert"
-              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
-            >
-              <span className="min-w-0 flex-1">
-                {t.stale}
-                {live.error ? ` · ${live.error}` : ''}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  void live.refresh()
-                }}
-                className="min-h-9 rounded-xl border border-terracotta/40 bg-surface px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+              <div
+                role="group"
+                className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-surface p-1 shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)]"
               >
-                {t.retry}
-              </button>
-            </div>
-          )}
-
-          <div
-            role="group"
-            className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-surface p-1 shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)]"
-          >
             <button
               type="button"
               aria-pressed={view === 'markets'}
@@ -452,7 +473,7 @@ function App() {
 
           {view === 'markets' ? (
             <>
-              {!isLive && (
+              {isMock && (
                 <div
                   role="group"
                   aria-label={t.markets}
@@ -485,6 +506,8 @@ function App() {
             </>
           ) : (
             portfolioContent
+          )}
+            </>
           )}
 
           <footer className="mt-6 flex items-start gap-2 rounded-2xl border border-line/70 bg-surface/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">

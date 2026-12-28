@@ -26,8 +26,8 @@ export interface Market {
   live?: LiveMarketMeta
 }
 export interface Quote {
-  stake_mu: number; price_mu: number; shares: number; cost_mu: number
-  remainder_mu: number; payout_mu: number; profit_mu: number
+  budget_mu: number; price_mu: number; shares: number; cost_mu: number
+  remainder_mu: number; return_mu: number; profit_mu: number
 }
 export interface Position extends Quote {
   id: string; market_id: string; side: Side; created_at: number

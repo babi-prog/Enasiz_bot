@@ -10,11 +10,23 @@ import type {
   ApiPosition,
 } from '../types/market'
 
-export const API_URL = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
-export const LIVE_API_CONFIGURED = API_URL.length > 0
+function normalizeApiBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed) return '/api'
+  return /\/api$/i.test(trimmed) ? trimmed : `${trimmed}/api`
+}
 
-export type DataMode = 'mock' | 'live'
-export type ModeReason = 'mock-default' | 'outside-telegram' | 'live'
+// Same-origin relative /api by default. VITE_API_URL is a local-dev-only override
+// (origin or full /api base); production should leave it unset so the frontend talks
+// to the FastAPI process on the same origin.
+export const API_BASE = normalizeApiBase(import.meta.env.VITE_API_URL ?? '')
+
+// Mock data is opt-in only for local development. Never enabled silently.
+export const MOCK_MODE_ENABLED =
+  (import.meta.env.VITE_MOCK_MODE ?? '').trim().toLowerCase() === 'true'
+
+export type DataMode = 'live' | 'mock' | 'outside-telegram'
+export type ModeReason = 'live' | 'explicit-mock' | 'outside-telegram'
 
 export interface ModeSelection {
   mode: DataMode
@@ -31,17 +43,13 @@ export function getTelegramInitData(): string {
   }
 }
 
-// Visible Mock/Live switch:
-// - VITE_API_URL unset -> exact existing mock mode
-// - VITE_API_URL set + Telegram initData -> live backend
-// - VITE_API_URL set outside Telegram -> mock fallback with a visible label
 export function selectDataMode(): ModeSelection {
-  if (!LIVE_API_CONFIGURED) {
-    return { mode: 'mock', reason: 'mock-default', initData: '' }
+  if (MOCK_MODE_ENABLED) {
+    return { mode: 'mock', reason: 'explicit-mock', initData: '' }
   }
   const initData = getTelegramInitData()
   if (!initData) {
-    return { mode: 'mock', reason: 'outside-telegram', initData: '' }
+    return { mode: 'outside-telegram', reason: 'outside-telegram', initData: '' }
   }
   return { mode: 'live', reason: 'live', initData }
 }
@@ -60,7 +68,7 @@ export class ApiRequestError extends Error {
 
 export function describeApiError(error: unknown): string {
   if (error instanceof ApiRequestError) {
-    if (error.status === 0 || error.message === 'network error') return 'network error'
+    if (error.status === 0) return 'unable to reach the server'
     return error.message
   }
   if (error instanceof Error) return error.message
@@ -163,7 +171,7 @@ function parseRetryAfter(header: string | null): number | null {
 async function authRequest(path: string, init: RequestInit): Promise<ApiAuthSession> {
   let response: Response
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'omit',
       headers: {
@@ -172,7 +180,7 @@ async function authRequest(path: string, init: RequestInit): Promise<ApiAuthSess
       },
     })
   } catch {
-    throw new ApiRequestError(0, 'network error')
+    throw new ApiRequestError(0, 'unable to reach the server')
   }
   const body = await readJson(response)
   if (!response.ok) {
@@ -256,13 +264,13 @@ async function apiFetch<T>(
 
   let response: Response
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'omit',
       headers,
     })
   } catch {
-    throw new ApiRequestError(0, 'network error')
+    throw new ApiRequestError(0, 'unable to reach the server')
   }
 
   if (response.status === 401 && authenticated && !retriedAuth && currentInitData) {

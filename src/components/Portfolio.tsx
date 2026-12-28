@@ -35,7 +35,7 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
 
         const isYes = position.side === 'yes'
         const fields = [
-          { label: t.used, value: `${formatPoints(position.stake_mu)} ${t.points}` },
+          { label: t.used, value: `${formatPoints(position.budget_mu)} ${t.points}` },
           { label: t.price, value: `${formatInt(position.price_mu)} mu` },
           { label: t.shares, value: formatInt(position.shares) },
           { label: t.remainder, value: `${formatInt(position.remainder_mu)} mu` },
@@ -89,10 +89,10 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-green px-3.5 py-3 text-[#fffaf0] ring-1 ring-gold/40">
               <span className="text-[12px] font-semibold leading-snug text-[#f6f0e2]/85">
-                {t.payout}
+                {t.returnedIfCorrect}
               </span>
               <span className="ml-auto whitespace-nowrap font-display text-[16px] font-bold text-gold tabular-nums">
-                {formatInt(position.payout_mu)} mu
+                {formatInt(position.return_mu)} mu
               </span>
             </div>
           </article>

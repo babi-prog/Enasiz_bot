@@ -101,12 +101,12 @@ function OrderSheetContent({
 
   const pointsValid = POINTS_PATTERN.test(points)
   const pointsValue = pointsValid ? Number(points) : 0
-  const stakeMu = pointsValid ? pointsValue * MU_PER_POINT : 0
-  const quote = pointsValid && priceMu !== null ? quoteForecast(stakeMu, priceMu) : null
+  const budgetMu = pointsValid ? pointsValue * MU_PER_POINT : 0
+  const quote = pointsValid && priceMu !== null ? quoteForecast(budgetMu, priceMu) : null
   const tooSmall = pointsValid && priceMu !== null && quote === null
   const tooManyShares =
     live !== undefined && quote !== null && quote.shares > MAX_LIVE_SHARES
-  const insufficient = quote !== null && balanceMu !== null && stakeMu > balanceMu
+  const insufficient = quote !== null && balanceMu !== null && budgetMu > balanceMu
   const errorMessage = !marketOpen
     ? t.marketClosed
     : priceMu === null
@@ -513,9 +513,9 @@ function OrderSheetContent({
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line/80 pt-2.5">
-                <dt className="font-semibold text-ink">{t.payout}</dt>
+                <dt className="font-semibold text-ink">{t.returnedIfCorrect}</dt>
                 <dd className="ml-auto whitespace-nowrap font-display text-[15px] font-bold text-accent tabular-nums">
-                  {quote ? money(quote.payout_mu) : '—'}
+                  {quote ? money(quote.return_mu) : '—'}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl bg-green/10 px-3 py-2.5 ring-1 ring-green/20">
