@@ -84,7 +84,9 @@ function App() {
   const [orderError, setOrderError] = useState<string | null>(null)
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null)
   const [orderActionError, setOrderActionError] = useState<string | null>(null)
-  const pendingLiveOrderRef = useRef<PendingLiveOrder | null>(null)
+  // Keyed by user intent so retrying the same intent (including after a dialog reopen)
+  // reuses the exact same client_order_id; successful submits clear only that intent.
+  const pendingLiveOrdersRef = useRef<Map<string, PendingLiveOrder>>(new Map())
   const toastIdRef = useRef(0)
 
   const t = dictionary[lang]
@@ -134,7 +136,6 @@ function App() {
 
   const handleCloseSheet = useCallback(() => {
     if (orderSubmitting) return
-    pendingLiveOrderRef.current = null
     setOrderError(null)
     setSheet(null)
   }, [orderSubmitting])
@@ -154,7 +155,6 @@ function App() {
   function handleForecast(market: Market, side: Side) {
     if (isLive && (!market.live || market.live.status !== 'OPEN')) return
     haptic('select')
-    pendingLiveOrderRef.current = null
     setOrderError(null)
     setSheet({ market, side })
   }
@@ -203,8 +203,8 @@ function App() {
 
     const accountId = live.data.account_id
     const intentKey = `${liveMarket.numeric_id}:${side}:${quote.price_mu}:${quote.shares}:${accountId}`
-    let pending = pendingLiveOrderRef.current
-    if (!pending || pending.key !== intentKey) {
+    let pending = pendingLiveOrdersRef.current.get(intentKey)
+    if (!pending) {
       pending = {
         key: intentKey,
         market_id: liveMarket.numeric_id,
@@ -217,14 +217,14 @@ function App() {
           qty: quote.shares,
         },
       }
-      pendingLiveOrderRef.current = pending
+      pendingLiveOrdersRef.current.set(intentKey, pending)
     }
 
     setOrderSubmitting(true)
     setOrderError(null)
     try {
       const result = await placeOrderWithRetry(pending.market_id, pending.payload)
-      pendingLiveOrderRef.current = null
+      pendingLiveOrdersRef.current.delete(intentKey)
       setOrderError(null)
       setSheet(null)
       haptic('success')
