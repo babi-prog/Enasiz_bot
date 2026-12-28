@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import invariants, mm_bot
+from app.auth import issue_token
 from app.config import Settings
 from app.db import connect, init_schema, run_tx
 from app.errors import ApiError, QueueFullError
@@ -34,10 +35,15 @@ def _settings(db_path: str, admin_key: str = ADMIN) -> Settings:
         demo_deposits_enabled=False,
         demo_webhook_secret="",
         bot_token="",
-        jwt_secret="",
+        jwt_secret="test-jwt-secret-0123456789abcdef",
         admin_key=admin_key,
         debug_metrics=False,
     )
+
+
+def _auth(account_id: int) -> dict[str, str]:
+    token = issue_token(account_id, _settings("unused"))
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _db(tmp_path, name: str = "m.db") -> str:
@@ -613,7 +619,7 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
                 "client_order_id": "bad",
                 **item,
             }
-            r = client.post(f"/markets/{mid}/orders", json=payload)
+            r = client.post(f"/markets/{mid}/orders", json=payload, headers=_auth(aid))
             assert r.status_code == 422, (item, r.status_code, r.text)
 
         # unknown market
@@ -627,6 +633,7 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
                 "price_mu": 100,
                 "qty": 1,
             },
+            headers=_auth(aid),
         )
         assert r.status_code == 404
 
@@ -638,13 +645,13 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             "price_mu": 400,
             "qty": 5,
         }
-        r1 = client.post(f"/markets/{mid}/orders", json=order)
+        r1 = client.post(f"/markets/{mid}/orders", json=order, headers=_auth(aid))
         assert r1.status_code == 200, r1.text
-        r2 = client.post(f"/markets/{mid}/orders", json=order)
+        r2 = client.post(f"/markets/{mid}/orders", json=order, headers=_auth(aid))
         assert r2.status_code == 200
         assert r1.json() == r2.json()
         conflict = client.post(
-            f"/markets/{mid}/orders", json={**order, "qty": 6}
+            f"/markets/{mid}/orders", json={**order, "qty": 6}, headers=_auth(aid)
         )
         assert conflict.status_code == 409
 
@@ -658,6 +665,7 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
                 "price_mu": 990,
                 "qty": 10_000,
             },
+            headers=_auth(aid),
         )
         assert underfunded.status_code == 400
 
@@ -670,7 +678,7 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
             "price_mu": 600,
             "qty": 5,
         }
-        r3 = client.post(f"/markets/{mid}/orders", json=fill_order)
+        r3 = client.post(f"/markets/{mid}/orders", json=fill_order, headers=_auth(other))
         assert r3.status_code == 200, r3.text
         assert r3.json()["fills"][0]["type"] == "MINT"
         assert r3.json()["fills"][0]["yes_price_mu"] == 400
@@ -690,16 +698,23 @@ def test_admin_market_validation_and_api_flow(tmp_path) -> None:
                 "price_mu": 100,
                 "qty": 2,
             },
+            headers=_auth(aid),
         )
         assert rest.status_code == 200
         oid = rest.json()["order"]["id"]
         wrong = client.post(
-            f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": other}
+            f"/markets/{mid}/orders/{oid}/cancel",
+            json={"account_id": other},
+            headers=_auth(other),
         )
         assert wrong.status_code == 403
-        c1 = client.post(f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid})
+        c1 = client.post(
+            f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
+        )
         assert c1.status_code == 200 and c1.json()["cancelled"] is True
-        c2 = client.post(f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid})
+        c2 = client.post(
+            f"/markets/{mid}/orders/{oid}/cancel", json={"account_id": aid}, headers=_auth(aid)
+        )
         assert c2.status_code == 200 and c2.json()["cancelled"] is False
 
         # Admin resolve
@@ -765,6 +780,7 @@ def test_queue_full_raises_503(tmp_path) -> None:
                 "price_mu": 100,
                 "qty": 1,
             },
+            headers=_auth(1),
         )
         assert r.status_code == 503
         assert r.json()["detail"] == "order queue is full"
@@ -828,6 +844,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
                 "price_mu": 540,
                 "qty": 1,
             },
+            headers=_auth(user),
         )
         assert r.status_code == 200, r.text
         assert r.json()["fills"][0]["type"] == "MINT"
@@ -867,6 +884,7 @@ def test_mm_bot_quotes_cap_requote_and_resolve(tmp_path) -> None:
                 "price_mu": 990,
                 "qty": 100,
             },
+            headers=_auth(user),
         )
         assert r2.status_code == 200, r2.text
         assert r2.json()["fills"][0]["qty"] == 100

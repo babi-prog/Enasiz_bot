@@ -284,8 +284,8 @@ def get_portfolio(db_path: str, account_id: int) -> dict[str, object]:
             (account_id,),
         ).fetchall()
         orders = conn.execute(
-            "SELECT id, market_id, client_order_id, outcome, action, price_mu, qty, "
-            "remaining, reserved_mu, status, seq FROM orders WHERE account_id = ? "
+            "SELECT id, account_id, market_id, client_order_id, outcome, action, price_mu, "
+            "qty, remaining, reserved_mu, status, seq FROM orders WHERE account_id = ? "
             "ORDER BY id",
             (account_id,),
         ).fetchall()

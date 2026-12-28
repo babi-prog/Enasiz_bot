@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app import invariants
+from app.auth import issue_token
 from app.config import Settings
 from app.db import connect, init_schema
 from app.demo import schema as demo_schema
@@ -35,10 +36,15 @@ def _settings(db_path: str, enabled: bool = True, secret: str = SECRET) -> Setti
         demo_deposits_enabled=enabled,
         demo_webhook_secret=secret,
         bot_token="",
-        jwt_secret="",
+        jwt_secret="test-jwt-secret-0123456789abcdef",
         admin_key="",
         debug_metrics=False,
     )
+
+
+def _auth(account_id: int) -> dict[str, str]:
+    token = issue_token(account_id, _settings("unused"))
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _app(db_path: str, enabled: bool = True, delay_ms: int = 60_000, ttl_ms: int = 120_000):
@@ -111,6 +117,7 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
             r = client.post(
                 "/demo/deposit",
                 json={"account_id": account_id, "amount_mu": bad, "idempotency_key": "cap"},
+                headers=_auth(account_id),
             )
             assert r.status_code == 422, (bad, r.status_code, r.text)
             body = r.json()
@@ -123,6 +130,7 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
                     "amount_mu": good,
                     "idempotency_key": f"ok-{good}",
                 },
+                headers=_auth(account_id),
             )
             assert r.status_code == 200, r.text
             body = r.json()
@@ -133,12 +141,14 @@ def test_amount_cap_and_strict_ints(tmp_path: Path) -> None:
         r = client.post(
             "/demo/deposit",
             json={"account_id": account_id, "amount_mu": 100, "idempotency_key": ""},
+            headers=_auth(account_id),
         )
         assert r.status_code == 422
         # unknown account
         r = client.post(
             "/demo/deposit",
             json={"account_id": 999999, "amount_mu": 100, "idempotency_key": "nobody"},
+            headers=_auth(999999),
         )
         assert r.status_code == 404
         assert r.json()["demo"] is True and r.json()["label"] == "DEMO"
@@ -150,12 +160,12 @@ def test_idempotency_same_and_conflict(tmp_path: Path) -> None:
     app = _app(db_path)
     with TestClient(app) as client:
         payload = {"account_id": account_id, "amount_mu": 7000, "idempotency_key": "same"}
-        first = client.post("/demo/deposit", json=payload)
-        second = client.post("/demo/deposit", json=payload)
+        first = client.post("/demo/deposit", json=payload, headers=_auth(account_id))
+        second = client.post("/demo/deposit", json=payload, headers=_auth(account_id))
         assert first.status_code == second.status_code == 200
         assert first.json()["ref"] == second.json()["ref"]
         conflict = client.post(
-            "/demo/deposit", json={**payload, "amount_mu": 7001}
+            "/demo/deposit", json={**payload, "amount_mu": 7001}, headers=_auth(account_id)
         )
         assert conflict.status_code == 409
         body = conflict.json()
@@ -319,7 +329,7 @@ def test_restart_recovery_and_scheduler(tmp_path: Path) -> None:
         r = client.post(
             "/demo/deposit",
             json={"account_id": account_id, "amount_mu": 20_000, "idempotency_key": "boot"},
-            headers={},
+            headers=_auth(account_id),
         )
         assert r.status_code == 200
         ref = r.json()["ref"]
@@ -419,18 +429,21 @@ def test_api_text_never_uses_banned_terms(tmp_path: Path) -> None:
         ok = client.post(
             "/demo/deposit",
             json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "scan"},
+            headers=_auth(account_id),
         ).json()
         ref = ok["ref"]
         texts.append(
             client.post(
                 "/demo/deposit",
                 json={"account_id": account_id, "amount_mu": "x", "idempotency_key": "scan"},
+                headers=_auth(account_id),
             ).text
         )
         texts.append(
             client.post(
                 "/demo/deposit",
                 json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "other"},
+                headers=_auth(account_id),
             ).text
         )
         # conflict 409
@@ -438,6 +451,14 @@ def test_api_text_never_uses_banned_terms(tmp_path: Path) -> None:
             client.post(
                 "/demo/deposit",
                 json={"account_id": account_id, "amount_mu": 1001, "idempotency_key": "scan"},
+                headers=_auth(account_id),
+            ).text
+        )
+        # auth failures on user route
+        texts.append(
+            client.post(
+                "/demo/deposit",
+                json={"account_id": account_id, "amount_mu": 1000, "idempotency_key": "noauth"},
             ).text
         )
         texts.append(

@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from .auth import register_auth_routes
 from .config import Settings, load_settings
 from .db import init_schema
 from .markets import init_markets_schema, list_open_market_ids
@@ -71,6 +72,7 @@ def create_app(
     app.state.matcher = None
     app.state.mm_enabled = mm_enabled
 
+    register_auth_routes(app)
     register_market_routes(app)
 
     if cfg.demo_deposits_enabled:

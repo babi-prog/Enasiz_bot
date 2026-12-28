@@ -6,7 +6,7 @@ import asyncio
 import hmac
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import (
     http_exception_handler,
@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from ..auth import current_account_id, require_same_account
 from ..config import Settings
 from . import service
 from .gateway import MockGateway
@@ -45,14 +46,19 @@ def register_demo_routes(app: FastAPI) -> None:
     router = APIRouter(prefix="/demo", tags=["demo"])
 
     @router.post("/deposit")
-    async def demo_deposit(body: DepositRequest, request: Request) -> JSONResponse:
+    async def demo_deposit(
+        body: DepositRequest,
+        request: Request,
+        caller_id: int = Depends(current_account_id),
+    ) -> JSONResponse:
+        account_id = require_same_account(caller_id, body.account_id)
         cfg: Settings = request.app.state.settings
         gateway: MockGateway = request.app.state.gateway
         try:
             record, _created = await asyncio.to_thread(
                 service.create_deposit,
                 cfg.db_path,
-                body.account_id,
+                account_id,
                 body.amount_mu,
                 body.idempotency_key,
                 gateway,

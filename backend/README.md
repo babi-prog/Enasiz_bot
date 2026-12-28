@@ -35,6 +35,18 @@ Run exactly one worker process (single asyncio.Queue + single matcher worker).
 .\.venv\Scripts\python.exe -m ruff check .
 ```
 
+## Auth
+
+Telegram WebApp `initData` is validated server-side (HMAC-SHA256 with
+`HMAC_SHA256(key="WebAppData", msg=BOT_TOKEN)`, 24h max age) at `POST /auth/telegram`.
+It returns an HS256 JWT valid for 15 minutes; `POST /auth/renew` renews a valid token.
+Every user-scoped route (`POST /demo/deposit`, `POST /markets/{id}/orders`,
+`POST /markets/{id}/orders/{order_id}/cancel`, `GET /me/portfolio`, `GET /me/positions`,
+`GET /me/balance`) requires `Authorization: Bearer <token>`; identity comes from the JWT
+`sub` claim only, and a mismatched `account_id` in body or query returns 403.
+Read-only market endpoints (`GET /markets*`) and `/health` are public; `/admin/*` uses
+`X-Admin-Key` and `/demo/webhook` uses `X-Demo-Webhook-Secret`.
+
 ## Invariants checker
 
 ```powershell

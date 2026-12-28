@@ -1,4 +1,4 @@
-"""HTTP routes for markets, orders, admin actions. Auth for user routes is added in Phase 4."""
+"""HTTP routes for markets, orders, admin actions and JWT-scoped user portfolio routes."""
 
 from __future__ import annotations
 
@@ -6,11 +6,12 @@ import asyncio
 import hmac
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
 from . import markets
+from .auth import current_account_id, require_same_account
 from .errors import ApiError, QueueFullError
 
 
@@ -128,12 +129,16 @@ def register_market_routes(app: FastAPI) -> None:
 
     @router.post("/markets/{market_id}/orders")
     async def place_order(
-        market_id: int, body: OrderCreateRequest, request: Request
+        market_id: int,
+        body: OrderCreateRequest,
+        request: Request,
+        caller_id: int = Depends(current_account_id),
     ) -> JSONResponse:
+        account_id = require_same_account(caller_id, body.account_id)
         try:
             result = await request.app.state.matcher.submit(
                 "PLACE",
-                account_id=body.account_id,
+                account_id=account_id,
                 market_id=market_id,
                 client_order_id=body.client_order_id,
                 outcome=body.outcome,
@@ -147,17 +152,73 @@ def register_market_routes(app: FastAPI) -> None:
 
     @router.post("/markets/{market_id}/orders/{order_id}/cancel")
     async def cancel_order(
-        market_id: int, order_id: int, body: CancelRequest, request: Request
+        market_id: int,
+        order_id: int,
+        body: CancelRequest,
+        request: Request,
+        caller_id: int = Depends(current_account_id),
     ) -> JSONResponse:
+        account_id = require_same_account(caller_id, body.account_id)
         try:
             result = await request.app.state.matcher.submit(
                 "CANCEL",
-                account_id=body.account_id,
+                account_id=account_id,
                 order_id=order_id,
                 market_id=market_id,
             )
         except (ApiError, QueueFullError) as exc:
             raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=result)
+
+    @router.get("/me/portfolio")
+    async def me_portfolio(
+        request: Request,
+        account_id: int | None = Query(default=None),
+        caller_id: int = Depends(current_account_id),
+    ) -> JSONResponse:
+        aid = require_same_account(caller_id, account_id)
+        try:
+            portfolio = await asyncio.to_thread(
+                markets.get_portfolio, request.app.state.settings.db_path, aid
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=portfolio)
+
+    @router.get("/me/positions")
+    async def me_positions(
+        request: Request,
+        account_id: int | None = Query(default=None),
+        caller_id: int = Depends(current_account_id),
+    ) -> JSONResponse:
+        aid = require_same_account(caller_id, account_id)
+        try:
+            portfolio = await asyncio.to_thread(
+                markets.get_portfolio, request.app.state.settings.db_path, aid
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(
+            status_code=200,
+            content={"account_id": aid, "positions": portfolio["positions"]},
+        )
+
+    @router.get("/me/balance")
+    async def me_balance(
+        request: Request,
+        account_id: int | None = Query(default=None),
+        caller_id: int = Depends(current_account_id),
+    ) -> JSONResponse:
+        aid = require_same_account(caller_id, account_id)
+        try:
+            portfolio = await asyncio.to_thread(
+                markets.get_portfolio, request.app.state.settings.db_path, aid
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(
+            status_code=200,
+            content={"account_id": aid, "balance_mu": portfolio["balance_mu"]},
+        )
 
     app.include_router(router)
