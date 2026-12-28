@@ -83,6 +83,44 @@ def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None
         )
 
 
+def _check_demo(conn: sqlite3.Connection, v: list[str]) -> None:
+    rows = conn.execute(
+        "SELECT ref, account_id, amount_mu, state FROM demo_deposits"
+    ).fetchall()
+    for ref, account_id, amount_mu, state in rows:
+        entries = conn.execute(
+            "SELECT account_id, delta_mu, kind FROM ledger_entries WHERE ref = ?",
+            (f"demo:{ref}",),
+        ).fetchall()
+        if state == "confirmed":
+            if len(entries) != 1:
+                v.append(
+                    f"confirmed demo deposit {ref} has {len(entries)} ledger entries (want 1)"
+                )
+            else:
+                e_account, e_delta, e_kind = entries[0]
+                if (e_account, e_delta, e_kind) != (account_id, amount_mu, "DEMO_DEPOSIT"):
+                    v.append(f"confirmed demo deposit {ref} ledger entry does not match")
+        elif entries:
+            v.append(
+                f"demo deposit {ref} in state {state} must not have ledger entries "
+                f"(found {len(entries)})"
+            )
+
+    # Any demo:* ledger entry must belong to a confirmed deposit.
+    for (ledger_ref,) in conn.execute(
+        "SELECT ref FROM ledger_entries WHERE ref LIKE 'demo:%'"
+    ).fetchall():
+        ref = ledger_ref.split(":", 1)[1]
+        row = conn.execute(
+            "SELECT state FROM demo_deposits WHERE ref = ?", (ref,)
+        ).fetchone()
+        if row is None:
+            v.append(f"ledger entry {ledger_ref} has no matching demo deposit")
+        elif row[0] != "confirmed":
+            v.append(f"ledger entry {ledger_ref} exists while deposit state is {row[0]}")
+
+
 def check(db_path: str | None = None) -> list[str]:
     path = db_path or get_settings().db_path
     violations: list[str] = []
@@ -95,6 +133,8 @@ def check(db_path: str | None = None) -> list[str]:
         if "accounts" not in names or "ledger_entries" not in names:
             return [f"database {path} missing core tables"]
         _check_base(conn, names, violations)
+        if "demo_deposits" in names:
+            _check_demo(conn, violations)
     except sqlite3.Error as exc:
         violations.append(f"checker error: {exc}")
     finally:
