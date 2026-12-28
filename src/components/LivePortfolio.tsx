@@ -9,6 +9,8 @@ interface LivePortfolioProps {
   markets: Market[]
   lang: Lang
   stale: boolean
+  onCancelOrder?: (order: ApiOrder) => void
+  cancellingOrderId?: number | null
 }
 
 function marketQuestion(markets: Market[], marketId: number, lang: Lang): string {
@@ -20,11 +22,15 @@ function OrderCard({
   markets,
   lang,
   stale,
+  onCancelOrder,
+  cancelling,
 }: {
   order: ApiOrder
   markets: Market[]
   lang: Lang
   stale: boolean
+  onCancelOrder?: (order: ApiOrder) => void
+  cancelling: boolean
 }) {
   const t = dictionary[lang]
   const isYes = order.outcome === 'YES'
@@ -73,11 +79,35 @@ function OrderCard({
           </dd>
         </div>
       </dl>
+      {order.status === 'OPEN' && onCancelOrder && (
+        <button
+          type="button"
+          disabled={cancelling}
+          onClick={() => onCancelOrder(order)}
+          className="mt-3.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-terracotta/50 bg-terracotta/10 px-4 font-display text-[13px] font-bold text-notext transition-colors hover:border-terracotta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {cancelling && (
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-terracotta/30 border-t-terracotta"
+            />
+          )}
+          {cancelling ? t.cancelling : t.cancel}
+        </button>
+      )}
     </article>
   )
 }
 
-export function LivePortfolio({ portfolio, positions, markets, lang, stale }: LivePortfolioProps) {
+export function LivePortfolio({
+  portfolio,
+  positions,
+  markets,
+  lang,
+  stale,
+  onCancelOrder,
+  cancellingOrderId = null,
+}: LivePortfolioProps) {
   const t = dictionary[lang]
   const visiblePositions = positions.filter(
     (position) =>
@@ -116,7 +146,7 @@ export function LivePortfolio({ portfolio, positions, markets, lang, stale }: Li
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex min-h-7 items-center rounded-full bg-green/10 px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
-                    {market?.live?.status ?? 'OPEN'}
+                    {market?.live?.status ?? '—'}
                   </span>
                   {yesPrice == null ? (
                     <span className="text-[11px] font-semibold text-muted">{t.noTrades}</span>
@@ -177,7 +207,15 @@ export function LivePortfolio({ portfolio, positions, markets, lang, stale }: Li
             <h2 className="font-display text-[14px] font-bold text-ink">{t.openOrders}</h2>
           </div>
           {orders.map((order) => (
-            <OrderCard key={order.id} order={order} markets={markets} lang={lang} stale={stale} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              markets={markets}
+              lang={lang}
+              stale={stale}
+              onCancelOrder={onCancelOrder}
+              cancelling={cancellingOrderId === order.id}
+            />
           ))}
         </section>
       )}

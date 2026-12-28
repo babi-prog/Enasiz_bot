@@ -8,15 +8,35 @@ import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
 import { MARKETS } from './data/markets'
 import { dictionary, type DictKey } from './locales/dictionary'
-import { selectDataMode } from './lib/api'
+import {
+  cancelOrder,
+  createClientOrderId,
+  describeApiError,
+  placeOrderWithRetry,
+  selectDataMode,
+} from './lib/api'
 import { WebApp } from './lib/telegram'
 import { useLiveSession } from './lib/useLiveSession'
-import { cn, formatInt, haptic, WELCOME_GRANT_MU } from './lib/utils'
-import type { Category, Lang, Market, Position, Quote, Side } from './types/market'
+import { cn, formatInt, haptic, isValidPriceMu, WELCOME_GRANT_MU } from './lib/utils'
+import type {
+  ApiOrder,
+  ApiPlaceOrderRequest,
+  Category,
+  Lang,
+  Market,
+  Position,
+  Quote,
+  Side,
+} from './types/market'
 
 type CategoryFilter = 'all' | Category
 type View = 'markets' | 'portfolio'
 type Toast = { id: number; key: DictKey }
+interface PendingLiveOrder {
+  key: string
+  market_id: number
+  payload: ApiPlaceOrderRequest
+}
 
 const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'tech', 'sports', 'weather', 'culture', 'exams']
 
@@ -58,6 +78,11 @@ function App() {
   const [mockPositions, setMockPositions] = useState<Position[]>([])
   const [sheet, setSheet] = useState<{ market: Market; side: Side } | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
+  const [orderSubmitting, setOrderSubmitting] = useState(false)
+  const [orderError, setOrderError] = useState<string | null>(null)
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(null)
+  const [orderActionError, setOrderActionError] = useState<string | null>(null)
+  const pendingLiveOrderRef = useRef<PendingLiveOrder | null>(null)
   const toastIdRef = useRef(0)
 
   const t = dictionary[lang]
@@ -102,8 +127,11 @@ function App() {
   }, [])
 
   const handleCloseSheet = useCallback(() => {
+    if (orderSubmitting) return
+    pendingLiveOrderRef.current = null
+    setOrderError(null)
     setSheet(null)
-  }, [])
+  }, [orderSubmitting])
 
   function handleViewChange(next: View) {
     if (next === view) return
@@ -118,29 +146,126 @@ function App() {
   }
 
   function handleForecast(market: Market, side: Side) {
-    if (isLive) return
+    if (isLive && (!market.live || market.live.status !== 'OPEN')) return
     haptic('select')
+    pendingLiveOrderRef.current = null
+    setOrderError(null)
     setSheet({ market, side })
   }
 
-  function handleConfirm(side: Side, quote: Quote) {
-    if (isLive || !sheet) return
-    if (!Number.isSafeInteger(quote.cost_mu) || quote.cost_mu <= 0 || quote.cost_mu > mockBalanceMu) return
+  async function handleConfirm(side: Side, quote: Quote) {
+    if (!sheet) return
+    if (!isLive) {
+      if (
+        !Number.isSafeInteger(quote.cost_mu) ||
+        quote.cost_mu <= 0 ||
+        quote.cost_mu > mockBalanceMu
+      ) {
+        return
+      }
 
-    const position: Position = {
-      id: createPositionId(),
-      market_id: sheet.market.id,
-      side,
-      created_at: Date.now(),
-      ...quote,
+      const position: Position = {
+        id: createPositionId(),
+        market_id: sheet.market.id,
+        side,
+        created_at: Date.now(),
+        ...quote,
+      }
+
+      setMockBalanceMu((previous) => previous - quote.cost_mu)
+      setMockPositions((previous) => [position, ...previous])
+      setSheet(null)
+      haptic('success')
+      toastIdRef.current += 1
+      setToast({ id: toastIdRef.current, key: 'success' })
+      return
     }
 
-    setMockBalanceMu((previous) => previous - quote.cost_mu)
-    setMockPositions((previous) => [position, ...previous])
-    setSheet(null)
-    haptic('success')
-    toastIdRef.current += 1
-    setToast({ id: toastIdRef.current, key: 'success' })
+    if (!live.data) return
+    const liveMarket = sheet.market.live
+    if (!liveMarket || liveMarket.status !== 'OPEN') return
+    if (
+      !isValidPriceMu(quote.price_mu) ||
+      !Number.isSafeInteger(quote.shares) ||
+      quote.shares < 1 ||
+      quote.shares > 10_000 ||
+      !Number.isSafeInteger(quote.cost_mu) ||
+      quote.cost_mu > live.data.balance_mu
+    ) {
+      return
+    }
+
+    const accountId = live.data.account_id
+    const intentKey = `${liveMarket.numeric_id}:${side}:${quote.price_mu}:${quote.shares}:${accountId}`
+    let pending = pendingLiveOrderRef.current
+    if (!pending || pending.key !== intentKey) {
+      pending = {
+        key: intentKey,
+        market_id: liveMarket.numeric_id,
+        payload: {
+          account_id: accountId,
+          client_order_id: createClientOrderId(accountId),
+          outcome: side === 'yes' ? 'YES' : 'NO',
+          action: 'BUY',
+          price_mu: quote.price_mu,
+          qty: quote.shares,
+        },
+      }
+      pendingLiveOrderRef.current = pending
+    }
+
+    setOrderSubmitting(true)
+    setOrderError(null)
+    try {
+      const result = await placeOrderWithRetry(pending.market_id, pending.payload)
+      pendingLiveOrderRef.current = null
+      setOrderError(null)
+      setSheet(null)
+      haptic('success')
+      toastIdRef.current += 1
+      setToast({
+        id: toastIdRef.current,
+        key:
+          result.order.status === 'FILLED'
+            ? 'orderFilled'
+            : result.order.status === 'CANCELLED'
+              ? 'cancelled'
+              : result.fills.length > 0
+                ? 'orderPartial'
+                : 'orderResting',
+      })
+      await live.refresh()
+    } catch (error) {
+      setOrderError(describeApiError(error))
+      haptic('error')
+    } finally {
+      setOrderSubmitting(false)
+    }
+  }
+
+  async function handleCancelOrder(order: ApiOrder) {
+    if (!isLive || !live.data || cancellingOrderId !== null) return
+    setCancellingOrderId(order.id)
+    setOrderActionError(null)
+    try {
+      const result = await cancelOrder(order.market_id, order.id, live.data.account_id)
+      haptic('success')
+      toastIdRef.current += 1
+      setToast({
+        id: toastIdRef.current,
+        key: result.cancelled
+          ? 'cancelled'
+          : result.order.status === 'FILLED'
+            ? 'orderFilled'
+            : 'cancelled',
+      })
+      await live.refresh()
+    } catch (error) {
+      setOrderActionError(describeApiError(error))
+      haptic('error')
+    } finally {
+      setCancellingOrderId(null)
+    }
   }
 
   const frameMarkets = isLive ? (live.data?.markets ?? []) : MARKETS
@@ -176,7 +301,6 @@ function App() {
               market={market}
               lang={lang}
               onForecast={handleForecast}
-              disabled
               stale={live.stale}
             />
           ))}
@@ -213,13 +337,27 @@ function App() {
         }}
       />
     ) : live.data ? (
-      <LivePortfolio
-        portfolio={live.data.portfolio}
-        positions={live.data.positions}
-        markets={live.data.markets}
-        lang={lang}
-        stale={live.stale}
-      />
+      <>
+        {orderActionError && (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
+          >
+            {t.orderError}: {orderActionError}
+          </div>
+        )}
+        <LivePortfolio
+          portfolio={live.data.portfolio}
+          positions={live.data.positions}
+          markets={live.data.markets}
+          lang={lang}
+          stale={live.stale}
+          onCancelOrder={(order) => {
+            void handleCancelOrder(order)
+          }}
+          cancellingOrderId={cancellingOrderId}
+        />
+      </>
     ) : null
   ) : (
     <Portfolio positions={mockPositions} markets={MARKETS} lang={lang} />
@@ -361,9 +499,14 @@ function App() {
         market={sheet?.market ?? null}
         initialSide={sheet?.side ?? 'yes'}
         lang={lang}
-        balanceMu={balanceMu ?? 0}
+        balanceMu={balanceMu}
         onClose={handleCloseSheet}
-        onConfirm={handleConfirm}
+        onConfirm={(side, quote) => {
+          void handleConfirm(side, quote)
+        }}
+        submitting={orderSubmitting}
+        submitError={orderError}
+        stale={isLive && live.stale}
       />
 
       <div

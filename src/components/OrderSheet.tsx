@@ -24,9 +24,12 @@ interface OrderSheetProps {
   market: Market | null
   initialSide: Side
   lang: Lang
-  balanceMu: number
+  balanceMu: number | null
   onClose: () => void
   onConfirm: (side: Side, quote: Quote) => void
+  submitting?: boolean
+  submitError?: string | null
+  stale?: boolean
 }
 
 interface OrderSheetContentProps extends Omit<OrderSheetProps, 'market'> {
@@ -35,6 +38,7 @@ interface OrderSheetContentProps extends Omit<OrderSheetProps, 'market'> {
 
 const PRESETS = [10, 50, 100, 500] as const
 const POINTS_PATTERN = /^[1-9]\d{0,6}$/
+const MAX_LIVE_SHARES = 10_000
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
   'input:not([disabled])',
@@ -64,6 +68,9 @@ function OrderSheetContent({
   balanceMu,
   onClose,
   onConfirm,
+  submitting = false,
+  submitError = null,
+  stale = false,
 }: OrderSheetContentProps) {
   const t = dictionary[lang]
   const rawId = useId().replace(/:/g, '')
@@ -82,27 +89,42 @@ function OrderSheetContent({
   const confirmLockedRef = useRef(false)
   const onCloseRef = useRef(onClose)
 
-  const yesPrice = market.yes_price_mu
-  const hasPrice = yesPrice !== null
-  const noPrice = hasPrice ? complementPrice(yesPrice) : null
-  const priceMu = yesPrice === null ? null : side === 'yes' ? yesPrice : complementPrice(yesPrice)
+  const live = market.live
+  const marketOpen = !live || live.status === 'OPEN'
+  const yesPrice = live ? live.buy_yes_price_mu : market.yes_price_mu
+  const noPrice = live
+    ? live.buy_no_price_mu
+    : market.yes_price_mu !== null
+      ? complementPrice(market.yes_price_mu)
+      : null
+  const priceMu = side === 'yes' ? yesPrice : noPrice
 
   const pointsValid = POINTS_PATTERN.test(points)
   const pointsValue = pointsValid ? Number(points) : 0
   const stakeMu = pointsValid ? pointsValue * MU_PER_POINT : 0
   const quote = pointsValid && priceMu !== null ? quoteForecast(stakeMu, priceMu) : null
   const tooSmall = pointsValid && priceMu !== null && quote === null
-  const insufficient = quote !== null && stakeMu > balanceMu
-  const errorMessage = !hasPrice
-    ? t.noTrades
-    : !pointsValid
-      ? t.invalid
-      : tooSmall
-        ? t.tooSmall
-        : insufficient
-          ? t.insufficient
-          : null
-  const canConfirm = quote !== null && errorMessage === null
+  const tooManyShares =
+    live !== undefined && quote !== null && quote.shares > MAX_LIVE_SHARES
+  const insufficient = quote !== null && balanceMu !== null && stakeMu > balanceMu
+  const errorMessage = !marketOpen
+    ? t.marketClosed
+    : priceMu === null
+      ? t.noTrades
+      : !pointsValid
+        ? t.invalid
+        : tooSmall
+          ? t.tooSmall
+          : tooManyShares
+            ? t.tooManyShares
+            : insufficient
+              ? t.insufficient
+              : null
+  const canConfirm = quote !== null && errorMessage === null && balanceMu !== null
+
+  useEffect(() => {
+    if (!submitting) confirmLockedRef.current = false
+  }, [submitting, submitError])
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -197,7 +219,7 @@ function OrderSheetContent({
   }
 
   function handleConfirm() {
-    if (confirmLockedRef.current || !quote || !canConfirm) return
+    if (confirmLockedRef.current || !quote || !canConfirm || submitting) return
     confirmLockedRef.current = true
     onConfirm(side, quote)
   }
@@ -341,6 +363,15 @@ function OrderSheetContent({
             {market.question[lang]}
           </h2>
 
+          {live && stale && (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-notext"
+            >
+              {t.stale}
+            </p>
+          )}
+
           <div className="mt-5">
             <div className="text-[12px] font-bold text-muted">{t.yourForecast}</div>
             <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-bg/70 p-1.5">
@@ -402,7 +433,7 @@ function OrderSheetContent({
               <span className="inline-flex items-center gap-1 rounded-full bg-bg px-2.5 py-1 text-[11px] font-semibold text-muted ring-1 ring-line">
                 {`${t.balance}: `}
                 <strong className="font-display font-bold text-ink tabular-nums">
-                  {formatPoints(balanceMu)}
+                  {balanceMu === null ? '—' : formatPoints(balanceMu)}
                 </strong>
                 {` ${t.points}`}
               </span>
@@ -518,14 +549,29 @@ function OrderSheetContent({
               {errorMessage}
             </p>
           )}
+          {submitError && (
+            <p
+              role="alert"
+              className="mb-2.5 break-words rounded-xl border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-[12px] font-semibold text-notext"
+            >
+              {t.orderError}: {submitError}
+            </p>
+          )}
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={!canConfirm}
+            disabled={!canConfirm || submitting}
             className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-green px-5 font-display text-[15px] font-bold text-[#fffaf0] shadow-[0_12px_24px_-12px_rgba(8,77,41,0.8)] ring-1 ring-gold/40 transition duration-150 enabled:hover:brightness-110 enabled:active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:bg-line disabled:text-muted disabled:shadow-none disabled:ring-0"
           >
-            <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />
-            {t.confirm}
+            {submitting ? (
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-gold/40 border-t-[#fffaf0]"
+              />
+            ) : (
+              <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />
+            )}
+            {submitting ? t.submitting : t.confirm}
           </button>
         </div>
       </div>

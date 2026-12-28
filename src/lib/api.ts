@@ -58,6 +58,15 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function describeApiError(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    if (error.status === 0 || error.message === 'network error') return 'network error'
+    return error.message
+  }
+  if (error instanceof Error) return error.message
+  return 'request failed'
+}
+
 interface AuthState {
   token: string
   accountId: number
@@ -295,6 +304,23 @@ export function fetchPositions(): Promise<{ account_id: number; positions: ApiPo
   })
 }
 
+let clientOrderSequence = 0
+
+export function createClientOrderId(accountId: number): string {
+  clientOrderSequence += 1
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${clientOrderSequence}`
+  return `web-${accountId}-${randomPart}`.slice(0, 128)
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms)
+  })
+}
+
 export function placeOrder(
   marketId: number,
   payload: ApiPlaceOrderRequest,
@@ -303,6 +329,31 @@ export function placeOrder(
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+const ORDER_MAX_RETRIES = 3
+
+export async function placeOrderWithRetry(
+  marketId: number,
+  payload: ApiPlaceOrderRequest,
+): Promise<ApiPlaceOrderResponse> {
+  let attempt = 0
+  // Same payload (including client_order_id) is reused for every retry of this intent.
+  while (true) {
+    try {
+      return await placeOrder(marketId, payload)
+    } catch (error) {
+      if (!(error instanceof ApiRequestError)) throw error
+      const retryable =
+        error.status === 503 || error.status === 0 || error.retryAfterSeconds !== null
+      if (!retryable || attempt >= ORDER_MAX_RETRIES) throw error
+      const retryAfterMs =
+        error.retryAfterSeconds !== null ? error.retryAfterSeconds * 1000 : null
+      const backoffMs = Math.min(250 * 2 ** attempt, 2_000)
+      await sleep(retryAfterMs !== null ? Math.min(retryAfterMs, 5_000) : backoffMs)
+      attempt += 1
+    }
+  }
 }
 
 export function cancelOrder(

@@ -16,6 +16,10 @@ export function isValidPriceMu(p: number): boolean {
 export function complementPrice(yes: number): number {
   return 1000 - yes
 }
+export function priceToPercent(yesPriceMu: number): number | null {
+  if (!isValidPriceMu(yesPriceMu)) return null
+  return (yesPriceMu - (yesPriceMu % 10)) / 10
+}
 export function quoteForecast(stake_mu: number, price_mu: number): Quote | null {
   if (!Number.isSafeInteger(stake_mu) || stake_mu <= 0 || !isValidPriceMu(price_mu)) return null
   const shares = (stake_mu - (stake_mu % price_mu)) / price_mu // exact floor

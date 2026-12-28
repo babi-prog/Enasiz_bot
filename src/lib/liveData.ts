@@ -21,6 +21,11 @@ export function mapLiveMarket(api: ApiMarket, book: ApiBook, fetchedAtMs: number
   const mmQuoting =
     book.bids.some((level) => level.orders.some((order) => order.is_bot)) ||
     book.asks.some((level) => level.orders.some((order) => order.is_bot))
+  const bestBid = book.bids[0]?.price_mu ?? null
+  const bestAsk = book.asks[0]?.price_mu ?? null
+  const lastTrade = book.last_trade_yes_price_mu
+  const buyYes = bestAsk
+  const buyNo = bestBid !== null ? 1000 - bestBid : null
   return {
     id: String(api.id),
     question: { en: api.question, am: api.question },
@@ -40,9 +45,11 @@ export function mapLiveMarket(api: ApiMarket, book: ApiBook, fetchedAtMs: number
       collateral_mu: api.collateral_mu,
       created_at: api.created_at,
       resolved_at: api.resolved_at,
-      last_trade_yes_price_mu: book.last_trade_yes_price_mu,
-      best_bid_mu: book.bids[0]?.price_mu ?? null,
-      best_ask_mu: book.asks[0]?.price_mu ?? null,
+      last_trade_yes_price_mu: lastTrade,
+      best_bid_mu: bestBid,
+      best_ask_mu: bestAsk,
+      buy_yes_price_mu: buyYes,
+      buy_no_price_mu: buyNo,
       fetched_at_ms: fetchedAtMs,
     },
   }

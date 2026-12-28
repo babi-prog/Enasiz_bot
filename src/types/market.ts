@@ -14,6 +14,8 @@ export interface LiveMarketMeta {
   last_trade_yes_price_mu: number | null
   best_bid_mu: number | null
   best_ask_mu: number | null
+  buy_yes_price_mu: number | null
+  buy_no_price_mu: number | null
   fetched_at_ms: number
 }
 export interface Market {

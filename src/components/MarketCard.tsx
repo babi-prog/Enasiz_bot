@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { Activity, CalendarDays, Sparkles } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
-import { cn, complementPrice, formatInt } from '../lib/utils'
+import { cn, complementPrice, formatInt, priceToPercent } from '../lib/utils'
 import type { Lang, Market, Side } from '../types/market'
 import { TibebStrip } from './TibebStrip'
 
@@ -17,12 +17,19 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
   const t = dictionary[lang]
   const rawId = useId()
   const headingId = `market-title-${rawId.replace(/:/g, '')}`
+  const live = market.live
   const yesPrice = market.yes_price_mu
-  const hasPrice = yesPrice !== null
-  const noPrice = hasPrice ? complementPrice(yesPrice) : null
-  const yesPercent = hasPrice ? Math.floor(yesPrice / 10) : null
+  const yesPercent = yesPrice === null ? null : priceToPercent(yesPrice)
   const noPercent = yesPercent === null ? null : 100 - yesPercent
-  const buttonsDisabled = Boolean(disabled) || !hasPrice
+  const tradeYesPrice = live ? live.buy_yes_price_mu : yesPrice
+  const tradeNoPrice = live
+    ? live.buy_no_price_mu
+    : yesPrice !== null
+      ? complementPrice(yesPrice)
+      : null
+  const marketOpen = !live || live.status === 'OPEN'
+  const yesDisabled = Boolean(disabled) || !marketOpen || tradeYesPrice === null
+  const noDisabled = Boolean(disabled) || !marketOpen || tradeNoPrice === null
 
   return (
     <article
@@ -54,6 +61,12 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
             <span className="inline-flex min-h-7 items-center gap-1 rounded-full bg-gold/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink ring-1 ring-gold/50">
               <Sparkles aria-hidden="true" className="h-3 w-3" strokeWidth={2.2} />
               {t.featured}
+            </span>
+          )}
+
+          {live && live.status !== 'OPEN' && (
+            <span className="inline-flex min-h-7 items-center rounded-full bg-bg px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted ring-1 ring-line">
+              {live.status}
             </span>
           )}
 
@@ -158,29 +171,29 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         <div className="relative mt-4 grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            disabled={buttonsDisabled}
+            disabled={yesDisabled}
             onClick={() => onForecast(market, 'yes')}
-            aria-label={`${t.forecast}: ${t.yes} ${hasPrice ? `${formatInt(yesPrice)} mu` : t.noTrades}`}
-            title={disabled ? t.liveReadOnly : undefined}
+            aria-label={`${t.forecast}: ${t.yes} ${tradeYesPrice !== null ? `${formatInt(tradeYesPrice)} mu` : t.noTrades}`}
+            title={!marketOpen && live ? live.status : disabled ? t.liveReadOnly : undefined}
             className="flex min-h-[52px] items-center justify-between gap-2 rounded-2xl bg-green px-3 py-2.5 text-[#fffaf0] shadow-[0_10px_20px_-12px_rgba(8,77,41,0.85)] ring-1 ring-gold/40 transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
           >
             <span className="font-display text-[15px] font-bold">{t.yes}</span>
             <span className="whitespace-nowrap rounded-full bg-[#fffaf0]/10 px-2.5 py-1 font-display text-[13px] font-bold text-gold tabular-nums ring-1 ring-gold/30">
-              {hasPrice ? `${formatInt(yesPrice)} mu` : '—'}
+              {tradeYesPrice !== null ? `${formatInt(tradeYesPrice)} mu` : '—'}
             </span>
           </button>
 
           <button
             type="button"
-            disabled={buttonsDisabled}
+            disabled={noDisabled}
             onClick={() => onForecast(market, 'no')}
-            aria-label={`${t.forecast}: ${t.no} ${noPrice !== null ? `${formatInt(noPrice)} mu` : t.noTrades}`}
-            title={disabled ? t.liveReadOnly : undefined}
+            aria-label={`${t.forecast}: ${t.no} ${tradeNoPrice !== null ? `${formatInt(tradeNoPrice)} mu` : t.noTrades}`}
+            title={!marketOpen && live ? live.status : disabled ? t.liveReadOnly : undefined}
             className="flex min-h-[52px] items-center justify-between gap-2 rounded-2xl bg-terracotta px-3 py-2.5 text-[#fffaf0] shadow-[0_10px_20px_-12px_rgba(179,64,42,0.8)] ring-1 ring-[#fffaf0]/15 transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
           >
             <span className="font-display text-[15px] font-bold">{t.no}</span>
             <span className="whitespace-nowrap rounded-full bg-[#3a1008]/25 px-2.5 py-1 font-display text-[13px] font-bold text-[#fffaf0] tabular-nums ring-1 ring-[#fffaf0]/20">
-              {noPrice !== null ? `${formatInt(noPrice)} mu` : '—'}
+              {tradeNoPrice !== null ? `${formatInt(tradeNoPrice)} mu` : '—'}
             </span>
           </button>
         </div>

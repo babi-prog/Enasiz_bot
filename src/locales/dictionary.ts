@@ -20,6 +20,11 @@ const en = {
   yesShares: 'YES shares', noShares: 'NO shares', reservedYes: 'Reserved YES',
   reservedNo: 'Reserved NO', openOrders: 'Orders',
   liveReadOnly: 'Live trading is not enabled yet',
+  marketClosed: 'Market is closed', submitting: 'Placing order…',
+  orderError: 'Order failed', orderFilled: 'Order filled',
+  orderResting: 'Order resting', orderPartial: 'Order partially filled — remainder resting',
+  cancelled: 'Order cancelled', cancelling: 'Cancelling…', cancel: 'Cancel order',
+  tooManyShares: 'This amount covers more than 10,000 shares',
 }
 export type DictKey = keyof typeof en
 const am: Record<DictKey, string> = {
@@ -45,5 +50,11 @@ const am: Record<DictKey, string> = {
   noShares: 'የአይ ድርሻዎች', reservedYes: 'የተያዘ አዎ',
   reservedNo: 'የተያዘ አይ', openOrders: 'ትዕዛዞች',
   liveReadOnly: 'ቀጥታ ግብይት ገና አልተከፈተም',
+  marketClosed: 'ገበያው ተዘግቷል', submitting: 'ትዕዛዝ በመላክ ላይ…',
+  orderError: 'ትዕዛዙ አልተሳካም', orderFilled: 'ትዕዛዙ ተሞልቷል',
+  orderResting: 'ትዕዛዙ በገበያ ላይ ቀርቷል',
+  orderPartial: 'ትዕዛዙ በከፊል ተሞልቷል — ቀሪው በገበያ ላይ ነው',
+  cancelled: 'ትዕዛዙ ተሰርዟል', cancelling: 'በመሰረዝ ላይ…', cancel: 'ትዕዛዙን ሰርዝ',
+  tooManyShares: 'ይህ መጠን ከ10,000 በላይ ድርሻዎችን ይሸፍናል',
 }
 export const dictionary = { en, am }

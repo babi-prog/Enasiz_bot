@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ApiRequestError,
+  describeApiError,
   hasAuthSession,
   setAuthFailureHandler,
   startSession,
@@ -18,15 +18,6 @@ export interface LiveSessionState {
   refreshing: boolean
 }
 
-function errorText(error: unknown): string {
-  if (error instanceof ApiRequestError) {
-    if (error.status === 0 || error.message === 'network error') return 'network error'
-    return error.message
-  }
-  if (error instanceof Error) return error.message
-  return 'request failed'
-}
-
 export function useLiveSession(enabled: boolean, initData: string) {
   const [state, setState] = useState<LiveSessionState>({
     data: null,
@@ -37,41 +28,55 @@ export function useLiveSession(enabled: boolean, initData: string) {
   })
   const generationRef = useRef(0)
   const inFlightRef = useRef(false)
-  const dataRef = useRef<LiveSnapshot | null>(null)
+  const queuedRefreshRef = useRef(false)
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!enabled || !initData) return
-    if (inFlightRef.current) return
+    if (inFlightRef.current) {
+      // A poll or an earlier refresh is running. Queue one follow-up so an order
+      // fill that lands mid-request is reflected as soon as the request finishes.
+      queuedRefreshRef.current = true
+      return
+    }
     const generation = generationRef.current
     inFlightRef.current = true
-    setState((previous) => ({
-      ...previous,
-      loading: previous.data === null,
-      refreshing: true,
-    }))
     try {
-      if (!hasAuthSession()) await startSession(initData)
-      const snapshot = await loadLiveSnapshot()
-      if (generation !== generationRef.current) return
-      dataRef.current = snapshot
-      setState({
-        data: snapshot,
-        loading: false,
-        error: null,
-        stale: false,
-        refreshing: false,
-      })
-    } catch (error) {
-      if (generation !== generationRef.current) return
-      setState((previous) => ({
-        data: previous.data,
-        loading: false,
-        error: errorText(error),
-        stale: previous.data !== null,
-        refreshing: false,
-      }))
+      let runAgain = true
+      while (runAgain) {
+        runAgain = false
+        queuedRefreshRef.current = false
+        setState((previous) => ({
+          ...previous,
+          loading: previous.data === null,
+          refreshing: true,
+        }))
+        try {
+          if (!hasAuthSession()) await startSession(initData)
+          const snapshot = await loadLiveSnapshot()
+          if (generation !== generationRef.current) return
+          setState({
+            data: snapshot,
+            loading: false,
+            error: null,
+            stale: false,
+            refreshing: false,
+          })
+        } catch (error) {
+          if (generation !== generationRef.current) return
+          setState((previous) => ({
+            data: previous.data,
+            loading: false,
+            error: describeApiError(error),
+            stale: previous.data !== null,
+            refreshing: false,
+          }))
+        }
+        if (queuedRefreshRef.current && generation === generationRef.current) {
+          runAgain = true
+        }
+      }
     } finally {
-      inFlightRef.current = false
+      if (generation === generationRef.current) inFlightRef.current = false
     }
   }, [enabled, initData])
 
@@ -79,7 +84,7 @@ export function useLiveSession(enabled: boolean, initData: string) {
     generationRef.current += 1
     const generation = generationRef.current
     inFlightRef.current = false
-    dataRef.current = null
+    queuedRefreshRef.current = false
 
     if (!enabled || !initData) {
       setState({ data: null, loading: false, error: null, stale: false, refreshing: false })
