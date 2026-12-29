@@ -502,6 +502,9 @@ def test_route_inspection_every_account_scoped_route_has_jwt_identity_dependency
         ("GET", "/api/me/portfolio"),
         ("GET", "/api/me/positions"),
         ("GET", "/api/me/balance"),
+        ("GET", "/api/me/dashboard"),
+        ("GET", "/api/me/history"),
+        ("GET", "/api/me/ledger"),
     }
 
 

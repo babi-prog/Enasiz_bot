@@ -151,23 +151,24 @@ def test_endpoints_require_jwt_and_reject_other_or_nonexistent_account(tmp_path)
     db = _db(tmp_path)
     a = _acct(db, 101)
     b = _acct(db, 102)
-    paths = [
-        f"/api/accounts/{b}/dashboard",
-        f"/api/accounts/{b}/history",
-        f"/api/accounts/{b}/ledger",
-    ]
+    paths = ["/api/me/dashboard", "/api/me/history", "/api/me/ledger"]
     with TestClient(_app(db)) as client:
         for path in paths:
             assert client.get(path).status_code == 401
             bad = client.get(path, headers={"Authorization": "Bearer not-a-jwt"})
             assert bad.status_code == 401
-            # Token for account A, path for account B -> 403.
-            assert client.get(path, headers=_headers(a)).status_code == 403
-        for suffix in ("dashboard", "history", "ledger"):
-            # Nonexistent account in path still 403 before any lookup.
-            r = client.get(
-                f"/api/accounts/999999/{suffix}", headers=_headers(a)
+            # Token for account A, query account_id for account B -> 403.
+            assert (
+                client.get(f"{path}?account_id={b}", headers=_headers(a)).status_code
+                == 403
             )
+            # Matching account_id query is accepted.
+            assert (
+                client.get(f"{path}?account_id={a}", headers=_headers(a)).status_code
+                == 200
+            )
+            # Nonexistent account_id still 403 before any lookup.
+            r = client.get(f"{path}?account_id=999999", headers=_headers(a))
             assert r.status_code == 403
             assert r.json()["detail"] == "account_id does not match token"
 
@@ -181,7 +182,7 @@ def test_empty_history_user_has_nulls_and_empty_lists(tmp_path) -> None:
     m1 = _market(db, "First open market?")
     _market(db, "Second open market?")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{aid}/dashboard", aid)
+        dash = _get(client, "/api/me/dashboard", aid)
         assert dash["balance"] == {
             "balance_mu": 1_000_000,
             "points": 1000,
@@ -205,10 +206,10 @@ def test_empty_history_user_has_nulls_and_empty_lists(tmp_path) -> None:
         assert dash["latest_result"] is None
         assert dash["suggested_market"]["id"] == m1
 
-        hist = _get(client, f"/api/accounts/{aid}/history", aid)
+        hist = _get(client, "/api/me/history", aid)
         assert hist == {"items": [], "next_cursor": None}
 
-        ledger = _get(client, f"/api/accounts/{aid}/ledger", aid)
+        ledger = _get(client, "/api/me/ledger", aid)
         assert len(ledger["items"]) == 1
         entry = ledger["items"][0]
         assert entry["kind"] == "welcome_grant"
@@ -246,7 +247,7 @@ def test_correct_not_correct_void_and_no_side_entry_price(tmp_path) -> None:
     _set_resolved_at(db, m_void, "2026-01-01 00:00:04")
 
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         st = dash["stats"]
         assert st["resolved"] == 3
         assert st["correct"] == 2
@@ -274,7 +275,7 @@ def test_correct_not_correct_void_and_no_side_entry_price(tmp_path) -> None:
         assert latest["result"] == "void"
         assert latest["correct"] is None
 
-        hist = _get(client, f"/api/accounts/{a}/history?limit=200", a)
+        hist = _get(client, "/api/me/history?limit=200", a)
         results = [item for item in hist["items"] if item["kind"] == "result"]
         by_market = {item["market_id"]: item for item in results}
         assert by_market[m_no]["side"] == "no"
@@ -313,7 +314,7 @@ def test_partial_reduce_cost_basis_and_net_zero_not_counted(tmp_path) -> None:
     _set_resolved_at(db, mid_zero, "2026-02-01 00:00:02")
 
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         st = dash["stats"]
         assert st["resolved"] == 1
         assert st["correct"] == 1
@@ -327,7 +328,7 @@ def test_partial_reduce_cost_basis_and_net_zero_not_counted(tmp_path) -> None:
         assert dash["latest_result"]["market_id"] == mid
         assert dash["latest_result"]["entry_price_mu"] == 333
 
-        hist = _get(client, f"/api/accounts/{a}/history?limit=200", a)
+        hist = _get(client, "/api/me/history?limit=200", a)
         fill_items = [item for item in hist["items"] if item["kind"] == "fill"]
         sells = [
             item
@@ -355,7 +356,7 @@ def test_bucket_edges_10_90_100_990_mu(tmp_path) -> None:
         _resolve(db, mid, "YES")
         _set_resolved_at(db, mid, f"2026-03-01 00:00:0{index}")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         cal = {bucket["bucket"]: bucket for bucket in dash["stats"]["calibration"]}
         assert cal[0]["count"] == 2  # 10 mu (1%) and 90 mu (9%)
         assert cal[0]["correct"] == 2
@@ -384,7 +385,7 @@ def test_streak_reset_best_streak_and_void_does_not_reset(tmp_path) -> None:
         _resolve(db, mid, resolution)
         _set_resolved_at(db, mid, f"2026-04-01 00:00:{index:02d}")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         st = dash["stats"]
         assert st["resolved"] == 6  # void excluded
         assert st["correct"] == 5
@@ -404,7 +405,7 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
     open_mid = _market(db, "Open market?")
     order = _place(db, a, open_mid, "open-bid", "YES", "BUY", 300, 5)
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         assert dash["balance"] == {
             "balance_mu": 998_500,
             "points": 998,
@@ -426,7 +427,7 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
     trade_mid = _market(db, "Trade market?")
     _yes_buy(db, trade_mid, a, b, 400, 3, "trade")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         assert dash["reserved_mu"] == 0
         assert len(dash["positions"]) == 1
         pos = dash["positions"][0]
@@ -442,7 +443,7 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
 
     _resolve(db, trade_mid, "YES")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         final_balance = dash["balance"]["balance_mu"]
         assert final_balance == 1_000_000 - 1200 + 3000 == 1_001_800
         assert dash["balance"]["points"] == 1001
@@ -453,7 +454,7 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
         cursor = None
         seen_cursors = set()
         while True:
-            query = f"/api/accounts/{a}/ledger?limit=2"
+            query = "/api/me/ledger?limit=2"
             if cursor is not None:
                 query += f"&cursor={cursor}"
             page = _get(client, query, a)
@@ -481,11 +482,11 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
         assert running == final_balance
 
         # History pagination is stable too (no gaps or repeats).
-        full_history = _get(client, f"/api/accounts/{a}/history?limit=200", a)
+        full_history = _get(client, "/api/me/history?limit=200", a)
         paged = []
         cursor = None
         while True:
-            query = f"/api/accounts/{a}/history?limit=1"
+            query = "/api/me/history?limit=1"
             if cursor is not None:
                 query += f"&cursor={cursor}"
             page = _get(client, query, a)
@@ -498,13 +499,13 @@ def test_balance_reserved_open_value_and_ledger_pagination(tmp_path) -> None:
 
         assert (
             client.get(
-                f"/api/accounts/{a}/ledger?limit=201", headers=_headers(a)
+                "/api/me/ledger?limit=201", headers=_headers(a)
             ).status_code
             == 422
         )
         assert (
             client.get(
-                f"/api/accounts/{a}/ledger?cursor=bad", headers=_headers(a)
+                "/api/me/ledger?cursor=bad", headers=_headers(a)
             ).status_code
             == 422
         )
@@ -517,7 +518,7 @@ def test_no_side_open_position_estimated_value_uses_no_price(tmp_path) -> None:
     mid = _market(db, "NO position?")
     _no_buy(db, mid, a, b, 300, 4, "no-pos")
     with TestClient(_app(db)) as client:
-        dash = _get(client, f"/api/accounts/{a}/dashboard", a)
+        dash = _get(client, "/api/me/dashboard", a)
         pos = dash["positions"][0]
         assert pos["no_qty"] == 4
         assert pos["yes_price_mu"] == 700
@@ -553,23 +554,26 @@ def test_database_content_unchanged_after_all_gets(tmp_path) -> None:
     _resolve(db, mid, "YES")
     before = _snapshot(db)
     with TestClient(_app(db)) as client:
-        _get(client, f"/api/accounts/{a}/dashboard", a)
-        first_hist = _get(client, f"/api/accounts/{a}/history?limit=1", a)
+        _get(client, "/api/me/dashboard", a)
+        first_hist = _get(client, "/api/me/history?limit=1", a)
         if first_hist["next_cursor"]:
             _get(
                 client,
-                f"/api/accounts/{a}/history?limit=1&cursor={first_hist['next_cursor']}",
+                f"/api/me/history?limit=1&cursor={first_hist['next_cursor']}",
                 a,
             )
-        first_ledger = _get(client, f"/api/accounts/{a}/ledger?limit=1", a)
+        first_ledger = _get(client, "/api/me/ledger?limit=1", a)
         if first_ledger["next_cursor"]:
             _get(
                 client,
-                f"/api/accounts/{a}/ledger?limit=1&cursor={first_ledger['next_cursor']}",
+                f"/api/me/ledger?limit=1&cursor={first_ledger['next_cursor']}",
                 a,
             )
-        assert client.get(f"/api/accounts/{b}/dashboard", headers=_headers(a)).status_code == 403
-        assert client.get(f"/api/accounts/{a}/dashboard").status_code == 401
+        assert (
+            client.get(f"/api/me/dashboard?account_id={b}", headers=_headers(a)).status_code
+            == 403
+        )
+        assert client.get("/api/me/dashboard").status_code == 401
     assert _snapshot(db) == before
 
 
@@ -600,11 +604,13 @@ def test_no_write_routes_registered(tmp_path) -> None:
             flattened.extend(original_router.routes)
         else:
             flattened.append(route)
+    dashboard_paths = {"/api/me/dashboard", "/api/me/history", "/api/me/ledger"}
     dashboard_routes = [
         route
         for route in flattened
-        if getattr(route, "path", "").startswith("/api/accounts/{account_id}/")
+        if getattr(route, "path", "") in dashboard_paths
     ]
     assert len(dashboard_routes) == 3
+    assert {route.path for route in dashboard_routes} == dashboard_paths
     for route in dashboard_routes:
         assert set(route.methods) == {"GET"}

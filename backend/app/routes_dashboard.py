@@ -19,10 +19,10 @@ def _to_http(exc: ApiError) -> HTTPException:
 def register_dashboard_routes(app: FastAPI) -> None:
     router = APIRouter(prefix="/api", tags=["dashboard"])
 
-    @router.get("/accounts/{account_id}/dashboard")
-    async def account_dashboard(
-        account_id: int,
+    @router.get("/me/dashboard")
+    async def me_dashboard(
         request: Request,
+        account_id: int | None = Query(default=None),
         caller_id: int = Depends(current_account_id),
     ) -> JSONResponse:
         aid = require_same_account(caller_id, account_id)
@@ -36,10 +36,10 @@ def register_dashboard_routes(app: FastAPI) -> None:
             raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=payload)
 
-    @router.get("/accounts/{account_id}/history")
-    async def account_history(
-        account_id: int,
+    @router.get("/me/history")
+    async def me_history(
         request: Request,
+        account_id: int | None = Query(default=None),
         cursor: str | None = Query(default=None),
         limit: int = Query(default=stats.DEFAULT_LIMIT),
         caller_id: int = Depends(current_account_id),
@@ -57,10 +57,10 @@ def register_dashboard_routes(app: FastAPI) -> None:
             raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=payload)
 
-    @router.get("/accounts/{account_id}/ledger")
-    async def account_ledger(
-        account_id: int,
+    @router.get("/me/ledger")
+    async def me_ledger(
         request: Request,
+        account_id: int | None = Query(default=None),
         cursor: str | None = Query(default=None),
         limit: int = Query(default=stats.DEFAULT_LIMIT),
         caller_id: int = Depends(current_account_id),
