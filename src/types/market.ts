@@ -132,3 +132,131 @@ export interface ApiCancelResponse {
   order: ApiOrder
   cancelled: boolean
 }
+
+export interface ApiBalance {
+  balance_mu: number
+  points: number
+  remainder_mu: number
+}
+
+export interface ApiCalibrationBucket {
+  bucket: number
+  lower_bps: number
+  upper_bps: number
+  count: number
+  correct: number
+  avg_entry_bps: number | null
+  observed_bps: number | null
+}
+
+export interface ApiDashboardStats {
+  resolved: number
+  correct: number
+  accuracy_bps: number | null
+  streak: number
+  best_streak: number
+  calibration: ApiCalibrationBucket[]
+}
+
+export interface ApiDashboardPosition {
+  market_id: number
+  question: string
+  yes_qty: number
+  no_qty: number
+  reserved_yes: number
+  reserved_no: number
+  yes_price_mu: number | null
+  yes_estimated_value_mu: number | null
+  no_estimated_value_mu: number | null
+  estimated_value_mu: number | null
+}
+
+export interface ApiDashboardOrder {
+  id: number
+  market_id: number
+  question: string
+  side: Side
+  action: 'buy' | 'sell'
+  price_mu: number
+  qty: number
+  remaining: number
+  reserved_mu: number
+  status: 'open'
+  created_at: string
+}
+
+export interface ApiForecastResult {
+  market_id: number
+  question: string
+  side: Side
+  result: 'yes' | 'no' | 'void'
+  correct: boolean | null
+  entry_price_mu: number
+  resolved_at: string
+}
+
+export interface ApiSuggestedMarket {
+  id: number
+  question: string
+  resolution_source: string
+  fallback_source: string
+  status: 'open'
+  created_at: string
+}
+
+export interface ApiDashboard {
+  account_id: number
+  balance: ApiBalance
+  reserved_mu: number
+  positions: ApiDashboardPosition[]
+  open_orders: ApiDashboardOrder[]
+  stats: ApiDashboardStats
+  latest_result: ApiForecastResult | null
+  suggested_market: ApiSuggestedMarket | null
+}
+
+export interface ApiHistoryFill {
+  kind: 'fill'
+  id: number
+  created_at: string
+  market_id: number
+  question: string
+  side: Side
+  action: 'buy' | 'sell'
+  qty: number
+  price_mu: number
+  amount_mu: number
+}
+
+export interface ApiHistoryResult {
+  kind: 'result'
+  id: number
+  created_at: string
+  market_id: number
+  question: string
+  side: Side
+  result: 'yes' | 'no' | 'void'
+  correct: boolean | null
+  entry_price_mu: number
+  resolved_at: string
+}
+
+export type ApiHistoryItem = ApiHistoryFill | ApiHistoryResult
+
+export interface ApiHistoryPage {
+  items: ApiHistoryItem[]
+  next_cursor: string | null
+}
+
+export interface ApiLedgerItem {
+  id: number
+  delta_mu: number
+  kind: string
+  created_at: string
+  balance_after_mu: number
+}
+
+export interface ApiLedgerPage {
+  items: ApiLedgerItem[]
+  next_cursor: string | null
+}

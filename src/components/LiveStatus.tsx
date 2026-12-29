@@ -8,9 +8,18 @@ interface LiveStatusProps {
   kind: 'loading' | 'error'
   detail?: string | null
   onRetry?: () => void
+  loadingLabel?: string
+  errorLabel?: string
 }
 
-export function LiveStatus({ lang, kind, detail, onRetry }: LiveStatusProps) {
+export function LiveStatus({
+  lang,
+  kind,
+  detail,
+  onRetry,
+  loadingLabel,
+  errorLabel,
+}: LiveStatusProps) {
   const t = dictionary[lang]
   const isError = kind === 'error'
 
@@ -28,7 +37,7 @@ export function LiveStatus({ lang, kind, detail, onRetry }: LiveStatusProps) {
         ) : (
           <div
             role="status"
-            aria-label={t.loading}
+            aria-label={loadingLabel ?? t.loading}
             className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-green/10 ring-1 ring-gold/40"
           >
             <span className="relative grid h-7 w-7 place-items-center">
@@ -39,7 +48,7 @@ export function LiveStatus({ lang, kind, detail, onRetry }: LiveStatusProps) {
         )}
 
         <p className="mt-4 font-display text-[17px] font-semibold leading-snug text-ink">
-          {isError ? t.loadError : t.loading}
+          {isError ? (errorLabel ?? t.loadError) : (loadingLabel ?? t.loading)}
         </p>
         {isError && detail && (
           <p className="mt-1.5 break-words text-[12px] font-medium text-muted">{detail}</p>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Info } from 'lucide-react'
+import { Dashboard } from './components/Dashboard'
 import { Header } from './components/Header'
 import { LivePortfolio } from './components/LivePortfolio'
 import { LiveStatus } from './components/LiveStatus'
@@ -7,7 +8,6 @@ import { MarketCard } from './components/MarketCard'
 import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
 import { TibebStrip } from './components/TibebStrip'
-import { MARKETS } from './data/markets'
 import { dictionary, type DictKey } from './locales/dictionary'
 import {
   cancelOrder,
@@ -31,7 +31,7 @@ import type {
 } from './types/market'
 
 type CategoryFilter = 'all' | Category
-type View = 'markets' | 'portfolio'
+type View = 'markets' | 'portfolio' | 'dashboard'
 type Toast = { id: number; key: DictKey }
 interface PendingLiveOrder {
   key: string
@@ -78,6 +78,9 @@ function App() {
   const [view, setView] = useState<View>('markets')
   const [mockBalanceMu, setMockBalanceMu] = useState(WELCOME_GRANT_MU)
   const [mockPositions, setMockPositions] = useState<Position[]>([])
+  const [mockMarkets, setMockMarkets] = useState<Market[] | null>(null)
+  const [mockMarketsError, setMockMarketsError] = useState<string | null>(null)
+  const [mockMarketsAttempt, setMockMarketsAttempt] = useState(0)
   const [sheet, setSheet] = useState<{ market: Market; side: Side } | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [orderSubmitting, setOrderSubmitting] = useState(false)
@@ -118,6 +121,30 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = lang
   }, [lang])
+
+  useEffect(() => {
+    if (!isMock) return
+    let cancelled = false
+    void (async () => {
+      if (import.meta.env.VITE_MOCK_MODE === 'true') {
+        try {
+          const module = await import('./data/markets')
+          if (cancelled) return
+          setMockMarkets(module.MARKETS)
+          setMockMarketsError(null)
+        } catch (error) {
+          if (cancelled) return
+          setMockMarketsError(describeApiError(error))
+        }
+      } else {
+        if (cancelled) return
+        setMockMarketsError('mock mode is disabled')
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isMock, mockMarketsAttempt])
 
   useEffect(() => {
     if (!toast) return
@@ -274,7 +301,7 @@ function App() {
     }
   }
 
-  const frameMarkets = isLive ? (live.data?.markets ?? []) : isMock ? MARKETS : []
+  const frameMarkets = isLive ? (live.data?.markets ?? []) : isMock ? (mockMarkets ?? []) : []
   const filteredMarkets = isMock
     ? frameMarkets.filter((market) => category === 'all' || market.category === category)
     : frameMarkets
@@ -314,7 +341,18 @@ function App() {
       )
     ) : null
   ) : isMock ? (
-    orderedMarkets.length === 0 ? (
+    mockMarkets === null && !mockMarketsError ? (
+      <LiveStatus lang={lang} kind="loading" />
+    ) : mockMarketsError && mockMarkets === null ? (
+      <LiveStatus
+        lang={lang}
+        kind="error"
+        detail={mockMarketsError}
+        onRetry={() => {
+          setMockMarketsAttempt((attempt) => attempt + 1)
+        }}
+      />
+    ) : orderedMarkets.length === 0 ? (
       <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
         <p className="font-display text-[17px] font-semibold text-ink">{t.noMarkets}</p>
       </div>
@@ -368,7 +406,26 @@ function App() {
       </>
     ) : null
   ) : isMock ? (
-    <Portfolio positions={mockPositions} markets={MARKETS} lang={lang} />
+    <Portfolio positions={mockPositions} markets={mockMarkets ?? []} lang={lang} />
+  ) : null
+
+  const dashboardContent = isLive ? (
+    live.loading && !live.data ? (
+      <LiveStatus lang={lang} kind="loading" />
+    ) : live.error && !live.data ? (
+      <LiveStatus
+        lang={lang}
+        kind="error"
+        detail={live.error}
+        onRetry={() => {
+          void live.refresh()
+        }}
+      />
+    ) : live.data ? (
+      <Dashboard lang={lang} mode="live" />
+    ) : null
+  ) : isMock ? (
+    <Dashboard lang={lang} mode="mock" />
   ) : null
 
   return (
@@ -428,14 +485,14 @@ function App() {
 
               <div
                 role="group"
-                className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-surface p-1 shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)]"
+                className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-surface p-1 shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)]"
               >
             <button
               type="button"
               aria-pressed={view === 'markets'}
               onClick={() => handleViewChange('markets')}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 font-display text-[13px] font-bold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
                 view === 'markets'
                   ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
                   : 'text-muted hover:bg-bg/70 hover:text-ink',
@@ -449,7 +506,7 @@ function App() {
               aria-pressed={view === 'portfolio'}
               onClick={() => handleViewChange('portfolio')}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 font-display text-[13px] font-bold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
                 view === 'portfolio'
                   ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
                   : 'text-muted hover:bg-bg/70 hover:text-ink',
@@ -468,6 +525,20 @@ function App() {
                   {formatInt(portfolioCount)}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={view === 'dashboard'}
+              onClick={() => handleViewChange('dashboard')}
+              className={cn(
+                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                view === 'dashboard'
+                  ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
+                  : 'text-muted hover:bg-bg/70 hover:text-ink',
+              )}
+            >
+              {t.dashboard}
             </button>
           </div>
 
@@ -504,8 +575,10 @@ function App() {
 
               {marketsContent}
             </>
-          ) : (
+          ) : view === 'portfolio' ? (
             portfolioContent
+          ) : (
+            dashboardContent
           )}
             </>
           )}

@@ -36,10 +36,43 @@ export function quoteForecast(budget_mu: number, price_mu: number): Quote | null
 export function formatInt(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
+export interface MuSplit {
+  balance_mu: number
+  points: number
+  remainder_mu: number
+}
+export function splitMu(mu: number): MuSplit {
+  if (!Number.isSafeInteger(mu)) throw new Error('mu must be a safe integer')
+  const remainder = mu % MU_PER_POINT
+  const points = (mu - remainder) / MU_PER_POINT
+  if (!Number.isSafeInteger(points)) throw new Error('points must be a safe integer')
+  return { balance_mu: mu, points, remainder_mu: remainder }
+}
 export function formatPoints(mu: number): string {
-  const rem = mu % MU_PER_POINT
-  const whole = formatInt((mu - rem) / MU_PER_POINT)
-  return rem === 0 ? whole : `${whole}.${String(rem).padStart(3, '0')}`
+  const { points, remainder_mu } = splitMu(mu)
+  const whole = formatInt(points)
+  return remainder_mu === 0 ? whole : `${whole}.${String(remainder_mu).padStart(3, '0')}`
+}
+// Format integer basis points (1/100 of a percent) as an exact percent string
+// using integer arithmetic only.
+export function formatBpsPercent(bps: number): string {
+  if (!Number.isSafeInteger(bps) || bps < 0) {
+    throw new Error('bps must be a non-negative safe integer')
+  }
+  const whole = (bps - (bps % 100)) / 100
+  const fraction = bps % 100
+  if (fraction === 0) return `${whole}%`
+  return `${whole}.${String(fraction).padStart(2, '0')}%`
+}
+export function bpsWholePercent(bps: number): number {
+  if (!Number.isSafeInteger(bps) || bps < 0) {
+    throw new Error('bps must be a non-negative safe integer')
+  }
+  return (bps - (bps % 100)) / 100
+}
+export function formatMuDelta(delta: number): string {
+  if (!Number.isSafeInteger(delta)) throw new Error('delta must be a safe integer')
+  return `${delta > 0 ? '+' : ''}${formatInt(delta)} mu`
 }
 export function haptic(kind: 'select' | 'success' | 'error'): void {
   try {

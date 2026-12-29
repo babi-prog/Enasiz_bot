@@ -3,6 +3,9 @@ import type {
   ApiAuthSession,
   ApiBook,
   ApiCancelResponse,
+  ApiDashboard,
+  ApiHistoryPage,
+  ApiLedgerPage,
   ApiMarket,
   ApiPlaceOrderRequest,
   ApiPlaceOrderResponse,
@@ -22,8 +25,7 @@ function normalizeApiBase(raw: string): string {
 export const API_BASE = normalizeApiBase(import.meta.env.VITE_API_URL ?? '')
 
 // Mock data is opt-in only for local development. Never enabled silently.
-export const MOCK_MODE_ENABLED =
-  (import.meta.env.VITE_MOCK_MODE ?? '').trim().toLowerCase() === 'true'
+export const MOCK_MODE_ENABLED = import.meta.env.VITE_MOCK_MODE === 'true'
 
 export type DataMode = 'live' | 'mock' | 'outside-telegram'
 export type ModeReason = 'live' | 'explicit-mock' | 'outside-telegram'
@@ -308,6 +310,36 @@ export function fetchBalance(): Promise<{ account_id: number; balance_mu: number
 
 export function fetchPositions(): Promise<{ account_id: number; positions: ApiPosition[] }> {
   return apiFetch<{ account_id: number; positions: ApiPosition[] }>('/me/positions', {
+    method: 'GET',
+  })
+}
+
+function pageQuery(cursor?: string | null, limit?: number): string {
+  const params = new URLSearchParams()
+  if (cursor) params.set('cursor', cursor)
+  if (limit !== undefined) params.set('limit', String(limit))
+  const query = params.toString()
+  return query ? `?${query}` : ''
+}
+
+export function fetchDashboard(): Promise<ApiDashboard> {
+  return apiFetch<ApiDashboard>('/me/dashboard', { method: 'GET' })
+}
+
+export function fetchHistory(
+  cursor: string | null = null,
+  limit?: number,
+): Promise<ApiHistoryPage> {
+  return apiFetch<ApiHistoryPage>(`/me/history${pageQuery(cursor, limit)}`, {
+    method: 'GET',
+  })
+}
+
+export function fetchLedger(
+  cursor: string | null = null,
+  limit?: number,
+): Promise<ApiLedgerPage> {
+  return apiFetch<ApiLedgerPage>(`/me/ledger${pageQuery(cursor, limit)}`, {
     method: 'GET',
   })
 }
