@@ -1,5 +1,5 @@
 import { dictionary } from '../locales/dictionary'
-import { formatPoints } from '../lib/utils'
+import { formatInt, splitMu } from '../lib/utils'
 import type { Lang } from '../types/market'
 import { TibebStrip } from './TibebStrip'
 
@@ -12,6 +12,7 @@ interface HeaderProps {
 
 export function Header({ lang, onToggleLang, balanceMu, modeBadge }: HeaderProps) {
   const t = dictionary[lang]
+  const balance = balanceMu === null ? null : splitMu(balanceMu)
 
   return (
     <header className="relative overflow-hidden border-b border-line bg-surface">
@@ -75,10 +76,18 @@ export function Header({ lang, onToggleLang, balanceMu, modeBadge }: HeaderProps
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span className="font-display text-[36px] font-bold leading-none tracking-[-0.035em] text-[#fffaf0] tabular-nums">
-                  {balanceMu === null ? '—' : formatPoints(balanceMu)}
+                  {balance === null ? '—' : formatInt(balance.points)}
                 </span>
                 <span className="text-[13px] font-semibold text-[#f6f0e2]/80">{t.points}</span>
               </div>
+              {balance !== null && (
+                <div className="mt-1.5 text-[12px] font-semibold text-[#f6f0e2]/85">
+                  {t.remainderLabel}:{' '}
+                  <span className="font-display font-bold tabular-nums text-gold">
+                    {formatInt(balance.remainder_mu)} mu
+                  </span>
+                </div>
+              )}
             </div>
 
             <div

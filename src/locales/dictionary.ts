@@ -71,6 +71,10 @@ const en = {
   ledgerResultPayment: 'Result return',
   ledgerAdjustment: 'Adjustment',
   sellShares: 'Sell shares',
+  latestResultTitle: 'Latest result',
+  forecastAgain: 'Forecast again',
+  dismiss: 'Dismiss',
+  chooseSide: 'Choose Yes or No to continue',
 }
 export type DictKey = keyof typeof en
 const am: Record<DictKey, string> = {
@@ -148,5 +152,9 @@ const am: Record<DictKey, string> = {
   ledgerResultPayment: 'የውጤት መመለሻ',
   ledgerAdjustment: 'ማስተካከያ',
   sellShares: 'ድርሻ ሽጥ',
+  latestResultTitle: 'የመጨረሻ ውጤት',
+  forecastAgain: 'እንደገና ይተንብዩ',
+  dismiss: 'አስወግድ',
+  chooseSide: 'ለመቀጠል አዎ ወይም አይ ይምረጡ',
 }
 export const dictionary = { en, am }

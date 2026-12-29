@@ -1,6 +1,6 @@
 import { Check, Info, Wallet, X } from 'lucide-react'
 import { dictionary, type DictKey } from '../locales/dictionary'
-import { useDashboardData, type DashboardMode } from '../lib/useDashboard'
+import type { useDashboardData } from '../lib/useDashboard'
 import {
   bpsWholePercent,
   formatBpsPercent,
@@ -8,8 +8,9 @@ import {
   formatMuDelta,
   splitMu,
 } from '../lib/utils'
-import type { ApiHistoryResult, Lang } from '../types/market'
+import type { ApiHistoryResult, ApiSuggestedMarket, Lang } from '../types/market'
 import { LiveStatus } from './LiveStatus'
+import { ReentryCard } from './ReentryCard'
 import { TibebStrip } from './TibebStrip'
 
 function ledgerKindKey(kind: string): DictKey {
@@ -47,10 +48,19 @@ function exactBalanceText(mu: number, pointsLabel: string): string {
 
 interface DashboardProps {
   lang: Lang
-  mode: DashboardMode
+  state: ReturnType<typeof useDashboardData>
+  reentryDismissed: boolean
+  onDismissReentry: () => void
+  onForecastAgain: (market: ApiSuggestedMarket) => void
 }
 
-export function Dashboard({ lang, mode }: DashboardProps) {
+export function Dashboard({
+  lang,
+  state,
+  reentryDismissed,
+  onDismissReentry,
+  onForecastAgain,
+}: DashboardProps) {
   const t = dictionary[lang]
   const {
     data,
@@ -64,7 +74,7 @@ export function Dashboard({ lang, mode }: DashboardProps) {
     refresh,
     loadMoreHistory,
     loadMoreLedger,
-  } = useDashboardData(mode)
+  } = state
 
   if (loading && !data) {
     return <LiveStatus lang={lang} kind="loading" loadingLabel={t.loadingDashboard} />
@@ -112,6 +122,16 @@ export function Dashboard({ lang, mode }: DashboardProps) {
             {t.retry}
           </button>
         </div>
+      )}
+
+      {dashboard.latest_result && !reentryDismissed && (
+        <ReentryCard
+          result={dashboard.latest_result}
+          suggestedMarket={dashboard.suggested_market}
+          lang={lang}
+          onForecastAgain={onForecastAgain}
+          onDismiss={onDismissReentry}
+        />
       )}
 
       <section className="overflow-hidden rounded-[26px] border border-line bg-surface shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]">

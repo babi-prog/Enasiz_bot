@@ -48,10 +48,10 @@ export function splitMu(mu: number): MuSplit {
   if (!Number.isSafeInteger(points)) throw new Error('points must be a safe integer')
   return { balance_mu: mu, points, remainder_mu: remainder }
 }
-export function formatPoints(mu: number): string {
+// Exact balance text: whole points plus the integer mu remainder, never a decimal.
+export function formatExactMu(mu: number, pointsLabel: string): string {
   const { points, remainder_mu } = splitMu(mu)
-  const whole = formatInt(points)
-  return remainder_mu === 0 ? whole : `${whole}.${String(remainder_mu).padStart(3, '0')}`
+  return `${formatInt(points)} ${pointsLabel} + ${formatInt(remainder_mu)} mu`
 }
 // Format integer basis points (1/100 of a percent) as an exact percent string
 // using integer arithmetic only.

@@ -12,8 +12,8 @@ import { dictionary } from '../locales/dictionary'
 import {
   cn,
   complementPrice,
+  formatExactMu,
   formatInt,
-  formatPoints,
   haptic,
   MU_PER_POINT,
   quoteForecast,
@@ -22,7 +22,8 @@ import type { Lang, Market, Quote, Side } from '../types/market'
 
 interface OrderSheetProps {
   market: Market | null
-  initialSide: Side
+  initialSide: Side | null
+  initialPoints?: string
   lang: Lang
   balanceMu: number | null
   onClose: () => void
@@ -64,6 +65,7 @@ export function OrderSheet(props: OrderSheetProps) {
 function OrderSheetContent({
   market,
   initialSide,
+  initialPoints = '100',
   lang,
   balanceMu,
   onClose,
@@ -78,8 +80,8 @@ function OrderSheetContent({
   const inputId = `sheet-points-${rawId}`
   const errorId = `sheet-error-${rawId}`
 
-  const [side, setSide] = useState<Side>(initialSide)
-  const [points, setPoints] = useState('100')
+  const [side, setSide] = useState<Side | null>(initialSide)
+  const [points, setPoints] = useState(initialPoints)
   const [dragOffset, setDragOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
 
@@ -97,30 +99,34 @@ function OrderSheetContent({
     : market.yes_price_mu !== null
       ? complementPrice(market.yes_price_mu)
       : null
-  const priceMu = side === 'yes' ? yesPrice : noPrice
+  const priceMu = side === null ? null : side === 'yes' ? yesPrice : noPrice
 
   const pointsValid = POINTS_PATTERN.test(points)
   const pointsValue = pointsValid ? Number(points) : 0
   const budgetMu = pointsValid ? pointsValue * MU_PER_POINT : 0
-  const quote = pointsValid && priceMu !== null ? quoteForecast(budgetMu, priceMu) : null
-  const tooSmall = pointsValid && priceMu !== null && quote === null
+  const quote =
+    side !== null && pointsValid && priceMu !== null ? quoteForecast(budgetMu, priceMu) : null
+  const tooSmall = side !== null && pointsValid && priceMu !== null && quote === null
   const tooManyShares =
     live !== undefined && quote !== null && quote.shares > MAX_LIVE_SHARES
   const insufficient = quote !== null && balanceMu !== null && budgetMu > balanceMu
   const errorMessage = !marketOpen
     ? t.marketClosed
-    : priceMu === null
-      ? t.noTrades
-      : !pointsValid
-        ? t.invalid
-        : tooSmall
-          ? t.tooSmall
-          : tooManyShares
-            ? t.tooManyShares
-            : insufficient
-              ? t.insufficient
-              : null
-  const canConfirm = quote !== null && errorMessage === null && balanceMu !== null
+    : side === null
+      ? null
+      : priceMu === null
+        ? t.noTrades
+        : !pointsValid
+          ? t.invalid
+          : tooSmall
+            ? t.tooSmall
+            : tooManyShares
+              ? t.tooManyShares
+              : insufficient
+                ? t.insufficient
+                : null
+  const canConfirm =
+    side !== null && quote !== null && errorMessage === null && balanceMu !== null
 
   useEffect(() => {
     if (!submitting) confirmLockedRef.current = false
@@ -219,7 +225,7 @@ function OrderSheetContent({
   }
 
   function handleConfirm() {
-    if (confirmLockedRef.current || !quote || !canConfirm || submitting) return
+    if (confirmLockedRef.current || side === null || !quote || !canConfirm || submitting) return
     confirmLockedRef.current = true
     onConfirm(side, quote)
   }
@@ -423,6 +429,9 @@ function OrderSheetContent({
                 </span>
               </button>
             </div>
+            {side === null && marketOpen && (
+              <p className="mt-2 text-[11px] font-semibold text-muted">{t.chooseSide}</p>
+            )}
           </div>
 
           <div className="mt-4">
@@ -430,12 +439,11 @@ function OrderSheetContent({
               <label htmlFor={inputId} className="text-[13px] font-bold text-ink">
                 {t.amount}
               </label>
-              <span className="inline-flex items-center gap-1 rounded-full bg-bg px-2.5 py-1 text-[11px] font-semibold text-muted ring-1 ring-line">
+              <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-bg px-2.5 py-1 text-[11px] font-semibold text-muted ring-1 ring-line">
                 {`${t.balance}: `}
                 <strong className="font-display font-bold text-ink tabular-nums">
-                  {balanceMu === null ? '—' : formatPoints(balanceMu)}
+                  {balanceMu === null ? '—' : formatExactMu(balanceMu, t.points)}
                 </strong>
-                {` ${t.points}`}
               </span>
             </div>
 

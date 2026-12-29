@@ -92,9 +92,9 @@ const dashboard: ApiDashboard = {
     resolved_at: '2026-12-29 16:30:00',
   },
   suggested_market: {
-    id: 107,
-    question: 'Will Addis Ababa host a major tech conference in 2027?',
-    resolution_source: 'Mock source',
+    id: 3,
+    question: 'Will the 2027 Grade 12 national exam pass rate exceed 10%?',
+    resolution_source: 'Education Ministry (mock)',
     fallback_source: 'Mock fallback',
     status: 'open',
     created_at: '2026-12-29 12:00:00',

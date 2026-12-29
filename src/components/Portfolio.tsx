@@ -1,6 +1,6 @@
 import { Check, Wallet, X } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
-import { cn, formatInt, formatPoints } from '../lib/utils'
+import { cn, formatExactMu, formatInt } from '../lib/utils'
 import type { Lang, Market, Position } from '../types/market'
 
 interface PortfolioProps {
@@ -35,7 +35,7 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
 
         const isYes = position.side === 'yes'
         const fields = [
-          { label: t.used, value: `${formatPoints(position.budget_mu)} ${t.points}` },
+          { label: t.used, value: formatExactMu(position.budget_mu, t.points) },
           { label: t.price, value: `${formatInt(position.price_mu)} mu` },
           { label: t.shares, value: formatInt(position.shares) },
           { label: t.remainder, value: `${formatInt(position.remainder_mu)} mu` },

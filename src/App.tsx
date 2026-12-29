@@ -7,6 +7,8 @@ import { LiveStatus } from './components/LiveStatus'
 import { MarketCard } from './components/MarketCard'
 import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
+import { PortfolioStats } from './components/PortfolioStats'
+import { ReentryCard } from './components/ReentryCard'
 import { TibebStrip } from './components/TibebStrip'
 import { dictionary, type DictKey } from './locales/dictionary'
 import {
@@ -17,11 +19,13 @@ import {
   selectDataMode,
 } from './lib/api'
 import { WebApp } from './lib/telegram'
+import { useDashboardData, type DashboardMode } from './lib/useDashboard'
 import { useLiveSession } from './lib/useLiveSession'
 import { cn, formatInt, haptic, isValidPriceMu, WELCOME_GRANT_MU } from './lib/utils'
 import type {
   ApiOrder,
   ApiPlaceOrderRequest,
+  ApiSuggestedMarket,
   Category,
   Lang,
   Market,
@@ -81,7 +85,12 @@ function App() {
   const [mockMarkets, setMockMarkets] = useState<Market[] | null>(null)
   const [mockMarketsError, setMockMarketsError] = useState<string | null>(null)
   const [mockMarketsAttempt, setMockMarketsAttempt] = useState(0)
-  const [sheet, setSheet] = useState<{ market: Market; side: Side } | null>(null)
+  const [reentryDismissed, setReentryDismissed] = useState(false)
+  const [sheet, setSheet] = useState<{
+    market: Market
+    side: Side | null
+    initialPoints?: string
+  } | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
   const [orderSubmitting, setOrderSubmitting] = useState(false)
   const [orderError, setOrderError] = useState<string | null>(null)
@@ -91,6 +100,10 @@ function App() {
   // reuses the exact same client_order_id; successful submits clear only that intent.
   const pendingLiveOrdersRef = useRef<Map<string, PendingLiveOrder>>(new Map())
   const toastIdRef = useRef(0)
+
+  const dashboardMode: DashboardMode = isMock ? 'mock' : 'live'
+  const dashboardEnabled = isMock || (isLive && live.data !== null)
+  const dashboard = useDashboardData(dashboardMode, dashboardEnabled)
 
   const t = dictionary[lang]
   const balanceMu = isLive
@@ -186,6 +199,23 @@ function App() {
     setSheet({ market, side })
   }
 
+  function handleForecastAgain(suggested: ApiSuggestedMarket) {
+    haptic('select')
+    setOrderError(null)
+    setCategory('all')
+    setView('markets')
+    const markets = isLive ? (live.data?.markets ?? []) : isMock ? (mockMarkets ?? []) : []
+    const match = markets.find(
+      (market) => market.live?.numeric_id === suggested.id || market.question.en === suggested.question,
+    )
+    if (match) {
+      // Open the suggested market without choosing a side, amount, or submitting anything.
+      setSheet({ market: match, side: null, initialPoints: '' })
+    } else if (isLive) {
+      void live.refresh()
+    }
+  }
+
   async function handleConfirm(side: Side, quote: Quote) {
     if (!sheet) return
     if (isMock) {
@@ -268,6 +298,7 @@ function App() {
                 : 'orderResting',
       })
       await live.refresh()
+      void dashboard.refresh()
     } catch (error) {
       setOrderError(describeApiError(error))
       haptic('error')
@@ -293,6 +324,7 @@ function App() {
             : 'cancelled',
       })
       await live.refresh()
+      void dashboard.refresh()
     } catch (error) {
       setOrderActionError(describeApiError(error))
       haptic('error')
@@ -370,6 +402,31 @@ function App() {
     )
   ) : null
 
+  const dashboardData = dashboard.data?.dashboard ?? null
+  const reentryCard =
+    dashboardData?.latest_result && !reentryDismissed ? (
+      <ReentryCard
+        result={dashboardData.latest_result}
+        suggestedMarket={dashboardData.suggested_market}
+        lang={lang}
+        onForecastAgain={handleForecastAgain}
+        onDismiss={() => {
+          setReentryDismissed(true)
+        }}
+      />
+    ) : null
+  const portfolioStats = (
+    <PortfolioStats
+      stats={dashboardData?.stats ?? null}
+      loading={dashboard.loading}
+      error={dashboard.error}
+      onRetry={() => {
+        void dashboard.refresh()
+      }}
+      lang={lang}
+    />
+  )
+
   const portfolioContent = isLive ? (
     live.loading && !live.data ? (
       <LiveStatus lang={lang} kind="loading" />
@@ -392,6 +449,8 @@ function App() {
             {t.orderError}: {orderActionError}
           </div>
         )}
+        {reentryCard && <div className="mt-4">{reentryCard}</div>}
+        {portfolioStats}
         <LivePortfolio
           portfolio={live.data.portfolio}
           positions={live.data.positions}
@@ -406,7 +465,11 @@ function App() {
       </>
     ) : null
   ) : isMock ? (
-    <Portfolio positions={mockPositions} markets={mockMarkets ?? []} lang={lang} />
+    <>
+      {reentryCard && <div className="mt-4">{reentryCard}</div>}
+      {portfolioStats}
+      <Portfolio positions={mockPositions} markets={mockMarkets ?? []} lang={lang} />
+    </>
   ) : null
 
   const dashboardContent = isLive ? (
@@ -422,10 +485,26 @@ function App() {
         }}
       />
     ) : live.data ? (
-      <Dashboard lang={lang} mode="live" />
+      <Dashboard
+        lang={lang}
+        state={dashboard}
+        reentryDismissed={reentryDismissed}
+        onDismissReentry={() => {
+          setReentryDismissed(true)
+        }}
+        onForecastAgain={handleForecastAgain}
+      />
     ) : null
   ) : isMock ? (
-    <Dashboard lang={lang} mode="mock" />
+    <Dashboard
+      lang={lang}
+      state={dashboard}
+      reentryDismissed={reentryDismissed}
+      onDismissReentry={() => {
+        setReentryDismissed(true)
+      }}
+      onForecastAgain={handleForecastAgain}
+    />
   ) : null
 
   return (
@@ -591,9 +670,14 @@ function App() {
       </div>
 
       <OrderSheet
-        key={sheet ? `${sheet.market.id}:${sheet.side}` : 'closed'}
+        key={
+          sheet
+            ? `${sheet.market.id}:${sheet.side ?? 'none'}:${sheet.initialPoints ?? 'default'}`
+            : 'closed'
+        }
         market={sheet?.market ?? null}
-        initialSide={sheet?.side ?? 'yes'}
+        initialSide={sheet?.side ?? null}
+        initialPoints={sheet?.initialPoints}
         lang={lang}
         balanceMu={balanceMu}
         onClose={handleCloseSheet}

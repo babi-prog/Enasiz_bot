@@ -87,7 +87,7 @@ async function loadMockLedgerPage(cursor: string): Promise<ApiLedgerPage> {
   return mock.loadMockLedger(cursor)
 }
 
-export function useDashboardData(mode: DashboardMode) {
+export function useDashboardData(mode: DashboardMode, enabled = true) {
   const [state, setState] = useState<DashboardState>({
     data: null,
     loading: true,
@@ -103,6 +103,11 @@ export function useDashboardData(mode: DashboardMode) {
   useEffect(() => {
     generationRef.current += 1
     const generation = generationRef.current
+    if (!enabled) {
+      return () => {
+        generationRef.current += 1
+      }
+    }
     void (async () => {
       try {
         const data = mode === 'mock' ? await loadMockSnapshot() : await loadLiveSnapshot()
@@ -127,9 +132,10 @@ export function useDashboardData(mode: DashboardMode) {
     return () => {
       generationRef.current += 1
     }
-  }, [mode])
+  }, [mode, enabled])
 
   const refresh = useCallback(async (): Promise<void> => {
+    if (!enabled) return
     generationRef.current += 1
     const generation = generationRef.current
     setState((previous) => ({
@@ -161,7 +167,7 @@ export function useDashboardData(mode: DashboardMode) {
         error: describeApiError(error),
       }))
     }
-  }, [mode])
+  }, [mode, enabled])
 
   const historyCursor = state.data?.historyNextCursor ?? null
   const historyLoading = state.loadingMoreHistory
