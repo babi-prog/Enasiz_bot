@@ -7,7 +7,7 @@ providers = ["...", "python"]
 
 [phases.install]
 cmds = [
-  "npm ci --include=dev --include=optional",
+  "npm ci --include=dev --include=optional && npm install --no-save @rolldown/binding-linux-x64-gnu@1.6.0 @tailwindcss/oxide-linux-x64-gnu@4.3.5 lightningcss-linux-x64-gnu@1.33.0 @typescript/typescript-linux-x64@7.0.2",
   "python -m pip install -r backend/requirements.txt",
 ]
 
