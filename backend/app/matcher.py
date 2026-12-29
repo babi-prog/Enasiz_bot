@@ -19,6 +19,7 @@ import sqlite3
 import time
 from collections import deque
 from collections.abc import Callable
+from typing import Any
 
 from .config import parse_writer_mode
 from .db import WriterConnection, run_tx
@@ -547,10 +548,12 @@ class Matcher:
         db_path: str,
         mm_bot_id: int | None = None,
         writer_mode: str = "long-lived",
+        leader_guard: Any | None = None,
     ) -> None:
         self.db_path = db_path
         self.mm_bot_id = mm_bot_id
         self.writer_mode = parse_writer_mode(writer_mode)
+        self.leader_guard = leader_guard
         self.writer: WriterConnection | None = (
             WriterConnection(db_path, name="matcher") if self.writer_mode == "long-lived" else None
         )
@@ -682,9 +685,13 @@ class Matcher:
             if wait_ms > self._queue_wait_max_ms:
                 self._queue_wait_max_ms = wait_ms
         try:
-            result = await asyncio.to_thread(
-                process_command_with, self._command_runner(), cmd, self.mm_bot_id
-            )
+            def _execute() -> dict:
+                if cmd["type"] == "MM_REQUOTE" and self.leader_guard is not None:
+                    if not self.leader_guard.ensure_leader():
+                        return {"skipped": "not_leader"}
+                return process_command_with(self._command_runner(), cmd, self.mm_bot_id)
+
+            result = await asyncio.to_thread(_execute)
             self.processed += 1
             # Bot requotes after each trade in a market and after resolve/void.
             cmd_type = cmd["type"]

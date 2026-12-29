@@ -104,9 +104,21 @@ Every user-scoped route requires `Authorization: Bearer <token>`; identity comes
 
 ## Test / lint (from `backend/`)
 
+By default the suite runs against SQLite (`DATABASE_URL` is stripped by `tests/conftest.py`) and skips Postgres tests unless `TEST_DATABASE_URL` is set.
+
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -rs -q
 .\.venv\Scripts\python.exe -m ruff check .
+```
+
+### Running Postgres tests locally (`TEST_DATABASE_URL`)
+
+1. Create a local Postgres database (for example `createdb -h 127.0.0.1 -U postgres enasiz_test`).
+2. Set `TEST_DATABASE_URL` in your shell session only (never write it into `.env` or repo files). `tests/conftest.py` refuses any non-localhost host (`localhost`, `127.0.0.1`, `::1` only) and runs each test inside its own temporary schema via `search_path`:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://postgres@127.0.0.1:5432/enasiz_test"
+.\.venv\Scripts\python.exe -m pytest -rs -q
 ```
 
 ## Invariants checker

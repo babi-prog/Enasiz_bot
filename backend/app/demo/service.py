@@ -6,6 +6,7 @@ import asyncio
 import logging
 import secrets
 import time
+from typing import Any
 
 from ..db import run_tx
 from ..ledger import post_entry
@@ -214,15 +215,23 @@ def process_due(db_path: str, at_ms: int | None = None) -> int | None:
     return run_tx(_do, db_path=db_path)
 
 
-async def scheduler_loop(db_path: str, stop: asyncio.Event) -> None:
+async def scheduler_loop(
+    db_path: str, stop: asyncio.Event, leader_guard: Any | None = None
+) -> None:
     """Background mock-gateway loop: confirm at confirm_after, expire at expires_at."""
     while not stop.is_set():
         timeout = 0.25
         try:
-            next_ms = await asyncio.to_thread(process_due, db_path)
-            if next_ms is not None:
-                remaining = (next_ms - now_ms()) / 1000.0
-                timeout = max(0.005, min(remaining, 0.25))
+            is_leader = (
+                True
+                if leader_guard is None
+                else await asyncio.to_thread(leader_guard.ensure_leader)
+            )
+            if is_leader:
+                next_ms = await asyncio.to_thread(process_due, db_path)
+                if next_ms is not None:
+                    remaining = (next_ms - now_ms()) / 1000.0
+                    timeout = max(0.005, min(remaining, 0.25))
         except Exception:  # keep the loop alive; next tick retries
             log.exception("demo scheduler tick failed")
         try:

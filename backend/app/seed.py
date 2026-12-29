@@ -9,20 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 from dataclasses import dataclass
 
 from .config import load_settings
-from .db import init_schema, run_tx
+from .db import DbConnection, ensure_seed_schema_tx, init_schema, run_tx
 from .markets import init_markets_schema, market_to_dict
-
-SEED_MARKER_SCHEMA = """
-CREATE TABLE IF NOT EXISTS seed_markers (
-    seed_key TEXT PRIMARY KEY,
-    market_id INTEGER NOT NULL REFERENCES markets(id),
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-)
-"""
 
 
 @dataclass(frozen=True)
@@ -67,8 +58,8 @@ def seed_demo_markets(db_path: str | None = None) -> dict[str, object]:
     init_schema(path)
     init_markets_schema(path)
 
-    def _do(conn: sqlite3.Connection) -> dict[str, object]:
-        conn.execute(SEED_MARKER_SCHEMA)
+    def _do(conn: DbConnection) -> dict[str, object]:
+        ensure_seed_schema_tx(conn)
         created_ids: list[int] = []
         existing_ids: list[int] = []
         by_key: dict[str, dict[str, object]] = {}
@@ -89,17 +80,14 @@ def seed_demo_markets(db_path: str | None = None) -> dict[str, object]:
                     (spec.question, spec.resolution_source, spec.fallback_source),
                 ).fetchone()
             if row is None:
-                cur = conn.execute(
+                row = conn.execute(
                     "INSERT INTO markets(question, resolution_source, fallback_source) "
-                    "VALUES (?, ?, ?)",
+                    "VALUES (?, ?, ?) RETURNING *",
                     (
                         spec.question.strip(),
                         spec.resolution_source.strip(),
                         spec.fallback_source.strip(),
                     ),
-                )
-                row = conn.execute(
-                    "SELECT * FROM markets WHERE id = ?", (cur.lastrowid,)
                 ).fetchone()
                 created_ids.append(int(row["id"]))
             else:

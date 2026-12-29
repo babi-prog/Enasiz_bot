@@ -35,42 +35,51 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        init_schema(cfg.db_path)
-        init_markets_schema(cfg.db_path)
-
-        matcher = Matcher(
-            cfg.db_path,
-            mm_bot_id=None,
-            writer_mode=cfg.matcher_writer_mode,
-        )
-        app.state.matcher = matcher
-        if mm_enabled:
-            from . import mm_bot
-
-            matcher.mm_bot_id = await asyncio.to_thread(
-                mm_bot.ensure_bot_account, cfg.db_path
-            )
-        await matcher.start()
-        if mm_enabled:
-            for market_id in await asyncio.to_thread(list_open_market_ids, cfg.db_path):
-                matcher.schedule_requote(market_id)
-
+        leader_guard = db.LeaderGuard()
+        app.state.leader_guard = leader_guard
+        matcher: Matcher | None = None
         stop_event: asyncio.Event | None = None
         demo_task: asyncio.Task | None = None
-        if cfg.demo_deposits_enabled:
-            # Imported lazily: core startup never touches app.demo when the flag is off.
-            from .demo import schema as demo_schema
-            from .demo import service as demo_service
-            from .demo.gateway import MockGateway, gateway_from_env
-
-            if app.state.gateway is None:
-                app.state.gateway = gateway_from_env()
-            demo_schema.init_demo_schema(cfg.db_path)
-            await asyncio.to_thread(demo_service.process_due, cfg.db_path)
-            stop_event = asyncio.Event()
-            demo_task = asyncio.create_task(demo_service.scheduler_loop(cfg.db_path, stop_event))
-            assert isinstance(app.state.gateway, MockGateway)
         try:
+            await asyncio.to_thread(init_schema, cfg.db_path)
+            await asyncio.to_thread(init_markets_schema, cfg.db_path)
+
+            matcher = Matcher(
+                cfg.db_path,
+                mm_bot_id=None,
+                writer_mode=cfg.matcher_writer_mode,
+                leader_guard=leader_guard,
+            )
+            app.state.matcher = matcher
+            if mm_enabled:
+                from . import mm_bot
+
+                matcher.mm_bot_id = await asyncio.to_thread(
+                    mm_bot.ensure_bot_account, cfg.db_path
+                )
+            await matcher.start()
+            if mm_enabled and await asyncio.to_thread(leader_guard.ensure_leader):
+                for market_id in await asyncio.to_thread(list_open_market_ids, cfg.db_path):
+                    matcher.schedule_requote(market_id)
+
+            if cfg.demo_deposits_enabled:
+                # Imported lazily: core startup never touches app.demo when the flag is off.
+                from .demo import schema as demo_schema
+                from .demo import service as demo_service
+                from .demo.gateway import MockGateway, gateway_from_env
+
+                if app.state.gateway is None:
+                    app.state.gateway = gateway_from_env()
+                await asyncio.to_thread(demo_schema.init_demo_schema, cfg.db_path)
+                if await asyncio.to_thread(leader_guard.ensure_leader):
+                    await asyncio.to_thread(demo_service.process_due, cfg.db_path)
+                stop_event = asyncio.Event()
+                demo_task = asyncio.create_task(
+                    demo_service.scheduler_loop(
+                        cfg.db_path, stop_event, leader_guard=leader_guard
+                    )
+                )
+                assert isinstance(app.state.gateway, MockGateway)
             yield
         finally:
             if stop_event is not None:
@@ -79,12 +88,16 @@ def create_app(
                 demo_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await demo_task
-            await matcher.stop()
+            if matcher is not None:
+                await matcher.stop()
+            await asyncio.to_thread(leader_guard.close)
+            await asyncio.to_thread(db.close_pg_pool)
 
     app = FastAPI(title="Enasiz backend prototype", lifespan=lifespan)
     app.state.settings = cfg
     app.state.gateway = gateway
     app.state.matcher = None
+    app.state.leader_guard = None
     app.state.mm_enabled = mm_enabled
 
     app.add_middleware(

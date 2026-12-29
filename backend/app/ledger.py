@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 
-from .db import run_tx
+from .db import DbConnection, DbRow, run_tx
 
 WELCOME_GRANT_MU = 1_000_000
 
@@ -37,7 +36,7 @@ class Account:
     balance_mu: int
 
 
-def _row_to_account(row: sqlite3.Row) -> Account:
+def _row_to_account(row: DbRow) -> Account:
     return Account(id=row["id"], telegram_id=row["telegram_id"], balance_mu=row["balance_mu"])
 
 
@@ -48,7 +47,7 @@ def _require_int(value: object, name: str) -> int:
     return value
 
 
-def create_account(conn: sqlite3.Connection, telegram_id: int) -> Account:
+def create_account(conn: DbConnection, telegram_id: int) -> Account:
     """Create account + 1,000,000 mu welcome grant in the caller's transaction.
 
     Repeating the call for an existing telegram_id returns the existing account and
@@ -75,14 +74,14 @@ def create_account(conn: sqlite3.Connection, telegram_id: int) -> Account:
 
 
 def create_account_tx(telegram_id: int, db_path: str | None = None) -> Account:
-    def _do(conn: sqlite3.Connection) -> Account:
+    def _do(conn: DbConnection) -> Account:
         return create_account(conn, telegram_id)
 
     return run_tx(_do, db_path=db_path)
 
 
 def post_entry(
-    conn: sqlite3.Connection,
+    conn: DbConnection,
     account_id: int,
     delta_mu: int,
     kind: str,
@@ -120,10 +119,11 @@ def post_entry(
     conn.execute("SAVEPOINT post_entry")
     try:
         cur = conn.execute(
-            "INSERT INTO ledger_entries(account_id, delta_mu, kind, ref) VALUES (?, ?, ?, ?)",
+            "INSERT INTO ledger_entries(account_id, delta_mu, kind, ref) "
+            "VALUES (?, ?, ?, ?) RETURNING id",
             (account_id, delta, kind, ref),
         )
-        entry_id = int(cur.lastrowid)
+        entry_id = int(cur.fetchone()[0])
         upd = conn.execute(
             "UPDATE accounts SET balance_mu = balance_mu + ? "
             "WHERE id = ? AND balance_mu + ? >= 0",
@@ -144,7 +144,7 @@ def post_entry(
         raise
 
 
-def get_balance(conn: sqlite3.Connection, account_id: int) -> int:
+def get_balance(conn: DbConnection, account_id: int) -> int:
     _require_int(account_id, "account_id")
     row = conn.execute(
         "SELECT balance_mu FROM accounts WHERE id = ?", (account_id,)
@@ -154,7 +154,7 @@ def get_balance(conn: sqlite3.Connection, account_id: int) -> int:
     return int(row["balance_mu"])
 
 
-def get_account_by_telegram(conn: sqlite3.Connection, telegram_id: int) -> Account | None:
+def get_account_by_telegram(conn: DbConnection, telegram_id: int) -> Account | None:
     row = conn.execute(
         "SELECT id, telegram_id, balance_mu FROM accounts WHERE telegram_id = ?",
         (telegram_id,),
