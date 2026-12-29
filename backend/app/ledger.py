@@ -77,7 +77,9 @@ def create_account_tx(telegram_id: int, db_path: str | None = None) -> Account:
     def _do(conn: DbConnection) -> Account:
         return create_account(conn, telegram_id)
 
-    return run_tx(_do, db_path=db_path)
+    # Replay-safe: repeating the transaction for the same telegram_id returns
+    # the existing account and never posts a second grant.
+    return run_tx(_do, db_path=db_path, retry_safe=True)
 
 
 def post_entry(

@@ -22,7 +22,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .config import parse_writer_mode
-from .db import WriterConnection, run_tx
+from .db import WriterConnection, run_tx, utc_now_text
 from .errors import ApiError, QueueFullError
 from .ledger import OverdraftError, post_entry
 from .markets import (
@@ -181,7 +181,7 @@ def place_order_tx(
     cur = conn.execute(
         "INSERT INTO orders(account_id, market_id, client_order_id, outcome, action, "
         "price_mu, qty, remaining, reserved_mu, status, seq) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?) RETURNING id",
         (
             account_id,
             market_id,
@@ -195,7 +195,7 @@ def place_order_tx(
             seq,
         ),
     )
-    taker_id = int(cur.lastrowid)
+    taker_id = int(cur.fetchone()[0])
 
     if action == "BUY":
         try:
@@ -244,9 +244,9 @@ def place_order_tx(
             }
         )
     if taker_side == "BID":
-        makers.sort(key=lambda m: (m["yes_price"], m["seq"]))
+        makers.sort(key=lambda m: (m["yes_price"], m["seq"], m["id"]))
     else:
-        makers.sort(key=lambda m: (-m["yes_price"], m["seq"]))
+        makers.sort(key=lambda m: (-m["yes_price"], m["seq"], m["id"]))
 
     fills: list[dict[str, object]] = []
     cancelled_self: list[int] = []
@@ -283,10 +283,10 @@ def place_order_tx(
 
         trade_cur = conn.execute(
             "INSERT INTO trades(market_id, maker_order_id, taker_order_id, qty, "
-            "yes_price_mu, type) VALUES (?, ?, ?, ?, ?, ?)",
+            "yes_price_mu, type) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
             (market_id, maker_id, taker_id, q, exec_yes, trade_type),
         )
-        trade_id = int(trade_cur.lastrowid)
+        trade_id = int(trade_cur.fetchone()[0])
 
         # --- Maker updates ---
         maker_new_remaining = maker_remaining - q
@@ -471,8 +471,8 @@ def resolve_market_tx(
     new_status = "VOID" if resolution == "VOID" else "RESOLVED"
     conn.execute(
         "UPDATE markets SET status = ?, resolution = ?, collateral_mu = 0, "
-        "resolved_at = datetime('now') WHERE id = ?",
-        (new_status, resolution, market_id),
+        "resolved_at = ? WHERE id = ?",
+        (new_status, resolution, utc_now_text(), market_id),
     )
     return {
         "market": get_market_tx(conn, market_id),
@@ -483,7 +483,7 @@ def resolve_market_tx(
     }
 
 
-TxRunner = Callable[[Callable[[sqlite3.Connection], dict]], dict]
+TxRunner = Callable[..., dict]
 
 
 def process_command_with(
@@ -491,6 +491,9 @@ def process_command_with(
 ) -> dict:
     kind = cmd["type"]
     if kind == "PLACE":
+        # Replay-safe: client_order_id idempotency is checked inside the locked
+        # transaction, so replaying after a retryable failure returns the
+        # original stored result.
         return runner(
             lambda conn: place_order_tx(
                 conn,
@@ -501,7 +504,8 @@ def process_command_with(
                 cmd["action"],  # type: ignore[arg-type]
                 cmd["price_mu"],  # type: ignore[arg-type]
                 cmd["qty"],  # type: ignore[arg-type]
-            )
+            ),
+            retry_safe=True,
         )
     if kind == "CANCEL":
         return runner(
@@ -534,8 +538,8 @@ def process_command_with(
 def process_command(db_path: str, cmd: dict[str, object], mm_bot_id: int | None) -> dict:
     """Run one command in its own per-transaction connection (comparison path)."""
 
-    def runner(fn: Callable[[sqlite3.Connection], dict]) -> dict:
-        return run_tx(fn, db_path=db_path)
+    def runner(fn: Callable[[sqlite3.Connection], dict], *, retry_safe: bool = False) -> dict:
+        return run_tx(fn, db_path=db_path, retry_safe=retry_safe)
 
     return process_command_with(runner, cmd, mm_bot_id)
 
@@ -572,8 +576,10 @@ class Matcher:
         if self.writer is not None:
             return self.writer.run_tx
 
-        def runner(fn: Callable[[sqlite3.Connection], dict]) -> dict:
-            return run_tx(fn, db_path=self.db_path)
+        def runner(
+            fn: Callable[[sqlite3.Connection], dict], *, retry_safe: bool = False
+        ) -> dict:
+            return run_tx(fn, db_path=self.db_path, retry_safe=retry_safe)
 
         return runner
 

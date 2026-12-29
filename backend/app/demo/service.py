@@ -167,7 +167,8 @@ def handle_webhook(
         )
         return _row_to_dict(_get_row(conn, ref))
 
-    return run_tx(_do, db_path=db_path)
+    # Replay-safe: terminal states never change and the ledger ref is unique.
+    return run_tx(_do, db_path=db_path, retry_safe=True)
 
 
 def process_due(db_path: str, at_ms: int | None = None) -> int | None:

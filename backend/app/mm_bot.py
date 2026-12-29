@@ -48,7 +48,7 @@ def ensure_bot_account(db_path: str) -> int:
 def compute_exposure(conn: sqlite3.Connection, account_id: int, market_id: int) -> int:
     reserved = int(
         conn.execute(
-            "SELECT COALESCE(SUM(reserved_mu), 0) FROM orders "
+            "SELECT CAST(COALESCE(SUM(reserved_mu), 0) AS BIGINT) FROM orders "
             "WHERE account_id = ? AND market_id = ? AND status = 'OPEN'",
             (account_id, market_id),
         ).fetchone()[0]

@@ -147,6 +147,11 @@ def reset_metrics() -> None:
             metric["max_ms"] = 0.0
 
 
+def utc_now_text() -> str:
+    """Portable UTC timestamp text, identical to SQLite ``datetime('now')`` output."""
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def resolve_db_path(db_path: str | None = None) -> str:
     return db_path if db_path else get_settings().db_path
 

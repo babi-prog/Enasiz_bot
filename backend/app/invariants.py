@@ -1,6 +1,10 @@
 """Invariant checker. ``check(db_path)`` returns a list of human-readable violations.
 
 CLI: ``python -m app.invariants [db_path]`` exits 1 when any violation is found.
+
+Mode follows the environment like the rest of the app: a non-empty
+``DATABASE_URL`` checks Postgres inside one read-only transaction; otherwise the
+SQLite file at ``db_path`` (or ``DB_PATH``) is checked.
 """
 
 from __future__ import annotations
@@ -8,6 +12,7 @@ from __future__ import annotations
 import sqlite3
 import sys
 
+from . import db
 from .config import get_settings
 from .ledger import WELCOME_GRANT_MU
 
@@ -21,7 +26,27 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
     return {r[0] for r in rows}
 
 
-def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None:
+def _pg_tables(conn) -> set[str]:
+    tables = {
+        r[0]
+        for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+        ).fetchall()
+    }
+    triggers = {
+        r[0]
+        for r in conn.execute(
+            "SELECT t.tgname FROM pg_trigger t "
+            "JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND NOT t.tgisinternal"
+        ).fetchall()
+    }
+    return tables | triggers
+
+
+def _check_base(conn, names: set[str], v: list[str]) -> None:
     # Append-only triggers must exist.
     for trig in ("ledger_entries_no_update", "ledger_entries_no_delete"):
         if trig not in names:
@@ -29,13 +54,14 @@ def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None
 
     # Per-account balance must equal the sum of its ledger entries.
     rows = conn.execute(
-        "SELECT a.id, a.balance_mu, COALESCE(SUM(e.delta_mu), 0) AS ledger_sum "
+        "SELECT a.id, a.balance_mu, "
+        "CAST(COALESCE(SUM(e.delta_mu), 0) AS BIGINT) AS ledger_sum "
         "FROM accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id "
-        "GROUP BY a.id"
+        "GROUP BY a.id ORDER BY a.id"
     ).fetchall()
     total_balance = 0
     for account_id, balance, ledger_sum in rows:
-        total_balance += balance
+        total_balance += int(balance)
         if balance < 0:
             v.append(f"account {account_id} has negative balance {balance}")
         if balance != ledger_sum:
@@ -44,7 +70,7 @@ def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None
             )
 
     # Every account has exactly its welcome grant of 1,000,000 mu with ref grant:{id}.
-    for (account_id,) in conn.execute("SELECT id FROM accounts").fetchall():
+    for (account_id,) in conn.execute("SELECT id FROM accounts ORDER BY id").fetchall():
         grant = conn.execute(
             "SELECT delta_mu, kind FROM ledger_entries WHERE ref = ?",
             (f"grant:{account_id}",),
@@ -56,26 +82,34 @@ def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None
 
     # No duplicate refs (also enforced by UNIQUE).
     dups = conn.execute(
-        "SELECT ref, COUNT(*) c FROM ledger_entries GROUP BY ref HAVING c > 1"
+        "SELECT ref, COUNT(*) FROM ledger_entries GROUP BY ref HAVING COUNT(*) > 1"
     ).fetchall()
     for ref, c in dups:
         v.append(f"duplicate ledger ref {ref!r} x{c}")
 
     # Conservation: balances + open order reserves + market collateral == inflow kinds.
-    deposit_sum = conn.execute(
-        "SELECT COALESCE(SUM(delta_mu), 0) FROM ledger_entries WHERE kind IN (?,?,?)",
-        DEPOSIT_KINDS,
-    ).fetchone()[0]
+    deposit_sum = int(
+        conn.execute(
+            "SELECT CAST(COALESCE(SUM(delta_mu), 0) AS BIGINT) FROM ledger_entries "
+            "WHERE kind IN (?,?,?)",
+            DEPOSIT_KINDS,
+        ).fetchone()[0]
+    )
     reserved_sum = 0
     if "orders" in names:
-        reserved_sum = conn.execute(
-            "SELECT COALESCE(SUM(reserved_mu), 0) FROM orders WHERE status = 'OPEN'"
-        ).fetchone()[0]
+        reserved_sum = int(
+            conn.execute(
+                "SELECT CAST(COALESCE(SUM(reserved_mu), 0) AS BIGINT) FROM orders "
+                "WHERE status = 'OPEN'"
+            ).fetchone()[0]
+        )
     collateral_sum = 0
     if "markets" in names:
-        collateral_sum = conn.execute(
-            "SELECT COALESCE(SUM(collateral_mu), 0) FROM markets"
-        ).fetchone()[0]
+        collateral_sum = int(
+            conn.execute(
+                "SELECT CAST(COALESCE(SUM(collateral_mu), 0) AS BIGINT) FROM markets"
+            ).fetchone()[0]
+        )
     if total_balance + reserved_sum + collateral_sum != deposit_sum:
         v.append(
             f"conservation violated: balances {total_balance} + reserved {reserved_sum} "
@@ -83,9 +117,9 @@ def _check_base(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None
         )
 
 
-def _check_demo(conn: sqlite3.Connection, v: list[str]) -> None:
+def _check_demo(conn, v: list[str]) -> None:
     rows = conn.execute(
-        "SELECT ref, account_id, amount_mu, state FROM demo_deposits"
+        "SELECT ref, account_id, amount_mu, state FROM demo_deposits ORDER BY id"
     ).fetchall()
     for ref, account_id, amount_mu, state in rows:
         entries = conn.execute(
@@ -108,8 +142,9 @@ def _check_demo(conn: sqlite3.Connection, v: list[str]) -> None:
             )
 
     # Any demo:* ledger entry must belong to a confirmed deposit.
+    # substr() is used instead of LIKE because LIKE case rules differ by mode.
     for (ledger_ref,) in conn.execute(
-        "SELECT ref FROM ledger_entries WHERE ref LIKE 'demo:%'"
+        "SELECT ref FROM ledger_entries WHERE substr(ref, 1, 5) = ?", ("demo:",)
     ).fetchall():
         ref = ledger_ref.split(":", 1)[1]
         row = conn.execute(
@@ -121,7 +156,7 @@ def _check_demo(conn: sqlite3.Connection, v: list[str]) -> None:
             v.append(f"ledger entry {ledger_ref} exists while deposit state is {row[0]}")
 
 
-def _check_markets(conn: sqlite3.Connection, names: set[str], v: list[str]) -> None:
+def _check_markets(conn, names: set[str], v: list[str]) -> None:
     needed = {"markets", "positions", "orders", "trades"}
     if not needed.issubset(names):
         v.append(f"incomplete market tables: have {sorted(needed & names)}, need {sorted(needed)}")
@@ -133,12 +168,16 @@ def _check_markets(conn: sqlite3.Connection, names: set[str], v: list[str]) -> N
     ).fetchall():
         total_yes = int(
             conn.execute(
-                "SELECT COALESCE(SUM(yes_qty), 0) FROM positions WHERE market_id = ?", (mid,)
+                "SELECT CAST(COALESCE(SUM(yes_qty), 0) AS BIGINT) FROM positions "
+                "WHERE market_id = ?",
+                (mid,),
             ).fetchone()[0]
         )
         total_no = int(
             conn.execute(
-                "SELECT COALESCE(SUM(no_qty), 0) FROM positions WHERE market_id = ?", (mid,)
+                "SELECT CAST(COALESCE(SUM(no_qty), 0) AS BIGINT) FROM positions "
+                "WHERE market_id = ?",
+                (mid,),
             ).fetchone()[0]
         )
         if total_yes != total_no:
@@ -244,7 +283,7 @@ def _check_markets(conn: sqlite3.Connection, names: set[str], v: list[str]) -> N
         "SELECT t.id, t.type, t.yes_price_mu, mo.action, mo.outcome, mo.price_mu, "
         "ko.action, ko.outcome, t.qty "
         "FROM trades t JOIN orders mo ON mo.id = t.maker_order_id "
-        "JOIN orders ko ON ko.id = t.taker_order_id"
+        "JOIN orders ko ON ko.id = t.taker_order_id ORDER BY t.id"
     ).fetchall():
         tid, ttype, yes_price, m_action, m_outcome, m_price, t_action, t_outcome, qty = row
         if m_action == "BUY" and t_action == "BUY":
@@ -264,39 +303,61 @@ def _check_markets(conn: sqlite3.Connection, names: set[str], v: list[str]) -> N
             v.append(f"trade {tid}: non-positive qty {qty}")
 
 
-def check(db_path: str | None = None) -> list[str]:
-    path = db_path or get_settings().db_path
+def _run_checks(conn, names: set[str], label: str) -> list[str]:
     violations: list[str] = []
+    if "accounts" not in names or "ledger_entries" not in names:
+        return [f"database {label} missing core tables"]
+    _check_base(conn, names, violations)
+    if "demo_deposits" in names:
+        _check_demo(conn, violations)
+    if "markets" in names:
+        _check_markets(conn, names, violations)
+    return violations
+
+
+def _check_postgres() -> list[str]:
+    def _do(conn) -> list[str]:
+        return _run_checks(conn, _pg_tables(conn), "postgres")
+
+    try:
+        return db.run_read(_do)
+    except db.DatabaseUnavailable:
+        return ["cannot open database postgres: database unavailable"]
+    except Exception as exc:
+        return [f"checker error: {type(exc).__name__}: {exc}"]
+
+
+def check(db_path: str | None = None) -> list[str]:
+    if db.db_mode() == "postgres":
+        return _check_postgres()
+    path = db_path or get_settings().db_path
     try:
         conn = sqlite3.connect(f"file:{path}?mode=rw", uri=True, timeout=5.0)
     except sqlite3.Error as exc:
         return [f"cannot open database {path}: {exc}"]
     try:
-        names = _tables(conn)
-        if "accounts" not in names or "ledger_entries" not in names:
-            return [f"database {path} missing core tables"]
-        _check_base(conn, names, violations)
-        if "demo_deposits" in names:
-            _check_demo(conn, violations)
-        if "markets" in names:
-            _check_markets(conn, names, violations)
+        return _run_checks(conn, _tables(conn), path)
     except sqlite3.Error as exc:
-        violations.append(f"checker error: {exc}")
+        return [f"checker error: {exc}"]
     finally:
         conn.close()
-    return violations
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    path = args[0] if args else get_settings().db_path
-    violations = check(path)
+    if db.db_mode() == "postgres":
+        label = "postgres"
+        violations = check()
+    else:
+        path = args[0] if args else get_settings().db_path
+        label = path
+        violations = check(path)
     if violations:
-        print(f"INVARIANTS FAILED for {path}:")
+        print(f"INVARIANTS FAILED for {label}:")
         for item in violations:
             print(f"  - {item}")
         return 1
-    print(f"OK: invariants hold for {path}")
+    print(f"OK: invariants hold for {label}")
     return 0
 
 
