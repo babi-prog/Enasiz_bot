@@ -18,6 +18,7 @@ from .config import Settings, load_settings
 from .db import init_schema
 from .markets import init_markets_schema, list_open_market_ids
 from .matcher import Matcher
+from .routes_dashboard import register_dashboard_routes
 from .routes_markets import register_market_routes
 
 DEFAULT_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "dist"
@@ -103,6 +104,7 @@ def create_app(
 
     register_auth_routes(app)
     register_market_routes(app)
+    register_dashboard_routes(app)
 
     if cfg.demo_deposits_enabled:
         from .demo.gateway import gateway_from_env
