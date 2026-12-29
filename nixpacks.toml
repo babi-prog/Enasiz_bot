@@ -15,4 +15,4 @@ cmds = [
 cmds = ["npm run build"]
 
 [start]
-cmd = "python backend/run.py"
+cmd = "/opt/venv/bin/python backend/run.py"
