@@ -96,18 +96,65 @@ def register_webhook(bot_token: str, webhook_secret: str, public_base_url: str) 
     return _post_telegram(bot_token, "setWebhook", payload)
 
 
-def register_startup(bot_token: str, webhook_secret: str, public_base_url: str) -> None:
-    """Register webhook and commands; any failure is logged and never fatal."""
+def register_startup(bot_token: str, webhook_secret: str, public_base_url: str) -> bool:
+    """Register webhook and commands; any failure is logged and never fatal.
+
+    Returns True only when setWebhook succeeded (2xx), so callers can retry
+    registration instead of silently leaving the bot without a webhook.
+    """
     if not (bot_token and webhook_secret and public_base_url):
-        return
+        log.info(
+            "telegram registration skipped: bot_token=%s secret=%s base_url=%s",
+            bool(bot_token),
+            bool(webhook_secret),
+            bool(public_base_url),
+        )
+        return False
+    ok = False
     try:
-        register_webhook(bot_token, webhook_secret, public_base_url)
+        status = register_webhook(bot_token, webhook_secret, public_base_url)
+        ok = 200 <= status < 300
+        log.info("telegram setWebhook status=%s", status)
     except Exception as exc:
         log.warning("telegram setWebhook failed: %s", type(exc).__name__)
     try:
-        set_commands(bot_token)
+        status = set_commands(bot_token)
+        log.info("telegram setMyCommands status=%s", status)
     except Exception as exc:
         log.warning("telegram setMyCommands failed: %s", type(exc).__name__)
+    return ok
+
+
+async def registration_loop(
+    bot_token: str,
+    webhook_secret: str,
+    public_base_url: str,
+    stop_event: asyncio.Event,
+    leader_guard: Any,
+    retry_interval_s: float = 30.0,
+) -> None:
+    """Retry webhook registration until it succeeds under leadership.
+
+    During a redeploy overlap the old instance may still hold the leader
+    lock when the new one starts; a one-shot registration would be skipped
+    and never retried, leaving the bot silent. This loop keeps trying.
+    """
+    while not stop_event.is_set():
+        try:
+            if await asyncio.to_thread(leader_guard.ensure_leader):
+                if await asyncio.to_thread(
+                    register_startup, bot_token, webhook_secret, public_base_url
+                ):
+                    return
+            else:
+                log.info("telegram registration waiting for leadership")
+        except Exception as exc:
+            log.warning("telegram registration loop error: %s", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=retry_interval_s)
+            return
+        except TimeoutError:
+            continue
 
 
 def send_message(

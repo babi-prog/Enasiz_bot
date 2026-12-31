@@ -43,6 +43,8 @@ def create_app(
         demo_task: asyncio.Task | None = None
         notify_stop: asyncio.Event | None = None
         notify_task: asyncio.Task | None = None
+        telegram_stop: asyncio.Event | None = None
+        telegram_task: asyncio.Task | None = None
         try:
             await asyncio.to_thread(init_schema, cfg.db_path)
             await asyncio.to_thread(init_markets_schema, cfg.db_path)
@@ -68,15 +70,18 @@ def create_app(
                 )
 
             if cfg.bot_token and cfg.telegram_webhook_secret and cfg.public_base_url:
-                if await asyncio.to_thread(leader_guard.ensure_leader):
-                    from . import telegram_bot
+                from . import telegram_bot
 
-                    await asyncio.to_thread(
-                        telegram_bot.register_startup,
+                telegram_stop = asyncio.Event()
+                telegram_task = asyncio.create_task(
+                    telegram_bot.registration_loop(
                         cfg.bot_token,
                         cfg.telegram_webhook_secret,
                         cfg.public_base_url,
+                        telegram_stop,
+                        leader_guard,
                     )
+                )
 
             if cfg.bot_token:
                 from . import notifications
@@ -108,6 +113,12 @@ def create_app(
                 assert isinstance(app.state.gateway, MockGateway)
             yield
         finally:
+            if telegram_stop is not None:
+                telegram_stop.set()
+            if telegram_task is not None:
+                telegram_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await telegram_task
             if notify_stop is not None:
                 notify_stop.set()
             if notify_task is not None:
