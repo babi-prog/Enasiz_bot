@@ -48,6 +48,17 @@ def _sqlite_default_env(monkeypatch: pytest.MonkeyPatch):
     db.reset_pg_pool()
 
 
+@pytest.fixture(autouse=True)
+def _block_real_telegram(monkeypatch: pytest.MonkeyPatch):
+    """Never let any test reach the real Telegram API."""
+    from app import notifications
+
+    def _blocked(*args, **kwargs):
+        raise AssertionError("real Telegram is disabled in tests")
+
+    monkeypatch.setattr(notifications, "send_telegram", _blocked)
+
+
 @pytest.fixture()
 def db_path(tmp_path: Path) -> str:
     path = str(tmp_path / "test.db")

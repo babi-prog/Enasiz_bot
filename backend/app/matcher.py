@@ -38,6 +38,10 @@ from .markets import (
     get_market_tx,
     order_to_dict,
 )
+from .notifications import (
+    SYSTEM_TELEGRAM_IDS,
+    enqueue_resolution_notification,
+)
 
 QUEUE_MAXSIZE = 1000
 
@@ -438,15 +442,21 @@ def resolve_market_tx(
     total_settled = 0
     settlements: list[dict[str, object]] = []
     positions = conn.execute(
-        "SELECT * FROM positions WHERE market_id = ? ORDER BY account_id", (market_id,)
+        "SELECT p.*, a.telegram_id, a.is_bot FROM positions p "
+        "JOIN accounts a ON a.id = p.account_id "
+        "WHERE p.market_id = ? ORDER BY p.account_id",
+        (market_id,),
     ).fetchall()
+    question = str(market["question"])
     for pos in positions:
+        yes_qty = int(pos["yes_qty"])
+        no_qty = int(pos["no_qty"])
         if resolution == "YES":
-            payout = COLLATERAL_PER_PAIR * int(pos["yes_qty"])
+            payout = COLLATERAL_PER_PAIR * yes_qty
         elif resolution == "NO":
-            payout = COLLATERAL_PER_PAIR * int(pos["no_qty"])
+            payout = COLLATERAL_PER_PAIR * no_qty
         else:
-            payout = VOID_PAYOUT_PER_SHARE * (int(pos["yes_qty"]) + int(pos["no_qty"]))
+            payout = VOID_PAYOUT_PER_SHARE * (yes_qty + no_qty)
         if payout > 0:
             post_entry(
                 conn,
@@ -457,6 +467,21 @@ def resolve_market_tx(
             )
             total_settled += payout
             settlements.append({"account_id": pos["account_id"], "amount_mu": payout})
+        telegram_id = int(pos["telegram_id"])
+        if (
+            (yes_qty > 0 or no_qty > 0)
+            and not bool(pos["is_bot"])
+            and telegram_id not in SYSTEM_TELEGRAM_IDS
+        ):
+            enqueue_resolution_notification(
+                conn,
+                account_id=int(pos["account_id"]),
+                telegram_id=telegram_id,
+                market_id=market_id,
+                question=question,
+                resolution=resolution,
+                payout_mu=payout,
+            )
         conn.execute(
             "UPDATE positions SET yes_qty = 0, no_qty = 0, reserved_yes = 0, reserved_no = 0 "
             "WHERE account_id = ? AND market_id = ?",

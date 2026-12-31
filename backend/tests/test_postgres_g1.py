@@ -100,6 +100,7 @@ def test_postgres_schema_init_twice_and_concurrently(pg_schema: str) -> None:
         "trades",
         "demo_deposits",
         "seed_markers",
+        "notifications",
     }
     assert _one("SELECT version FROM schema_version") == (1,)
     assert _one("SELECT COUNT(*) FROM schema_version") == (1,)

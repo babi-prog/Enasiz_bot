@@ -156,6 +156,29 @@ MARKET_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_markets_status_resolved_at_id "
     "ON markets(status, resolved_at, id)",
     "CREATE INDEX IF NOT EXISTS idx_markets_status_id ON markets(status, id)",
+    """
+    CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL
+            CONSTRAINT fk_notifications_account REFERENCES accounts(id),
+        telegram_id INTEGER NOT NULL,
+        market_id INTEGER NOT NULL
+            CONSTRAINT fk_notifications_market REFERENCES markets(id),
+        kind TEXT NOT NULL DEFAULT 'RESOLUTION'
+            CONSTRAINT ck_notifications_kind CHECK(kind IN ('RESOLUTION')),
+        payload_text TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING'
+            CONSTRAINT ck_notifications_status CHECK(status IN ('PENDING','SENT','FAILED')),
+        attempts INTEGER NOT NULL DEFAULT 0
+            CONSTRAINT ck_notifications_attempts_nonnegative CHECK(attempts >= 0),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        sent_at TEXT,
+        CONSTRAINT uq_notifications_account_market_kind
+            UNIQUE(account_id, market_id, kind)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_notifications_status_created "
+    "ON notifications(status, created_at)",
 )
 
 DEMO_STATEMENTS: tuple[str, ...] = (

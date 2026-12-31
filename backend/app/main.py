@@ -40,6 +40,8 @@ def create_app(
         matcher: Matcher | None = None
         stop_event: asyncio.Event | None = None
         demo_task: asyncio.Task | None = None
+        notify_stop: asyncio.Event | None = None
+        notify_task: asyncio.Task | None = None
         try:
             await asyncio.to_thread(init_schema, cfg.db_path)
             await asyncio.to_thread(init_markets_schema, cfg.db_path)
@@ -64,6 +66,16 @@ def create_app(
                     mm_bot.backfill_open_markets, cfg.db_path, matcher.mm_bot_id
                 )
 
+            if cfg.bot_token:
+                from . import notifications
+
+                notify_stop = asyncio.Event()
+                notify_task = asyncio.create_task(
+                    notifications.sender_loop(
+                        cfg.db_path, cfg.bot_token, notify_stop, leader_guard=leader_guard
+                    )
+                )
+
             if cfg.demo_deposits_enabled:
                 # Imported lazily: core startup never touches app.demo when the flag is off.
                 from .demo import schema as demo_schema
@@ -84,6 +96,12 @@ def create_app(
                 assert isinstance(app.state.gateway, MockGateway)
             yield
         finally:
+            if notify_stop is not None:
+                notify_stop.set()
+            if notify_task is not None:
+                notify_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await notify_task
             if stop_event is not None:
                 stop_event.set()
             if demo_task is not None:
