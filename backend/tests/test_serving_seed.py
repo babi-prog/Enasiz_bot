@@ -61,6 +61,8 @@ def test_health_sync_mode_reflects_settings_without_writing(tmp_path: Path) -> N
             "status": "ok",
             "db_path": "normal.db",
             "sync_mode": "NORMAL",
+            "db_mode": "sqlite",
+            "db_ok": True,
         }
     conn = connect(db_path)
     try:

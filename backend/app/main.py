@@ -129,10 +129,19 @@ def create_app(
 
     @app.get("/health")
     async def health() -> dict[str, object]:
+        try:
+            db_ok = await asyncio.wait_for(
+                asyncio.to_thread(db.health_ok, cfg.db_path),
+                timeout=db.HEALTH_CHECK_TIMEOUT_S,
+            )
+        except Exception:
+            db_ok = False
         return {
             "status": "ok",
             "db_path": os.path.basename(cfg.db_path),
             "sync_mode": cfg.sqlite_synchronous,
+            "db_mode": db.db_mode(),
+            "db_ok": bool(db_ok),
         }
 
     if cfg.debug_metrics:

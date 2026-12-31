@@ -27,6 +27,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, TypeVar
 
 import psycopg
@@ -62,6 +63,7 @@ PG_STATEMENT_TIMEOUT_MS = 5000
 PG_LOCK_TIMEOUT_MS = 5000
 PG_IDLE_IN_TX_TIMEOUT_MS = 10000
 POOL_ACQUIRE_TIMEOUT_S = 5.0
+HEALTH_CHECK_TIMEOUT_S = 1.0
 STARTUP_RETRY_ATTEMPTS = 3
 STARTUP_RETRY_DELAY_S = 0.25
 
@@ -504,12 +506,13 @@ class PgConnection:
             pass
 
 
-def _open_raw_pg_connection() -> Any:
+def _open_raw_pg_connection(connect_timeout: float | None = None) -> Any:
     url = _database_url()
+    timeout = PG_CONNECT_TIMEOUT_S if connect_timeout is None else connect_timeout
     try:
         raw = psycopg.connect(
             url,
-            connect_timeout=PG_CONNECT_TIMEOUT_S,
+            connect_timeout=timeout,
             prepare_threshold=None,
             autocommit=True,
         )
@@ -643,8 +646,12 @@ class _PgPool:
         finally:
             self._writer_lock.release()
 
-    def acquire_reader(self) -> Any:
-        timeout = POOL_ACQUIRE_TIMEOUT_S
+    def acquire_reader(
+        self,
+        timeout: float | None = None,
+        connect_timeout: float | None = None,
+    ) -> Any:
+        timeout = POOL_ACQUIRE_TIMEOUT_S if timeout is None else timeout
         deadline = time.monotonic() + timeout
         with self._reader_cond:
             while True:
@@ -666,7 +673,7 @@ class _PgPool:
                 self._reader_cond.wait(timeout=remaining)
         if open_slot:
             try:
-                raw = _open_raw_pg_connection()
+                raw = _open_raw_pg_connection(connect_timeout=connect_timeout)
             except BaseException:
                 with self._reader_cond:
                     self._reader_count -= 1
@@ -768,6 +775,57 @@ def pool_stats() -> dict[str, object]:
     if db_mode() != "postgres":
         return {"mode": "sqlite"}
     return {"mode": "postgres", **_get_pg_pool().stats()}
+
+
+def _sqlite_health_ok(db_path: str | None, timeout_s: float) -> bool:
+    path = resolve_db_path(db_path)
+    try:
+        if not os.path.isfile(path):
+            return False
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=max(timeout_s, 0.05))
+        try:
+            conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            return True
+        finally:
+            conn.close()
+    except Exception as exc:
+        _log_db_failure("health", exc)
+        return False
+
+
+def _pg_health_ok(timeout_s: float) -> bool:
+    try:
+        pool = _get_pg_pool()
+        raw = pool.acquire_reader(
+            timeout=max(timeout_s, 0.05),
+            connect_timeout=min(max(timeout_s, 0.05), float(PG_CONNECT_TIMEOUT_S)),
+        )
+    except DatabaseUnavailable:
+        return False
+    except Exception as exc:
+        _log_db_failure("health", exc)
+        return False
+    wrapper = PgConnection(raw)
+    broken = False
+    try:
+        wrapper.execute("SELECT 1").fetchone()
+        return True
+    except Exception as exc:
+        broken = True
+        _log_db_failure("health", exc)
+        return False
+    finally:
+        pool.release_reader(raw, broken=broken or wrapper.broken)
+
+
+def health_ok(
+    db_path: str | None = None, timeout_s: float = HEALTH_CHECK_TIMEOUT_S
+) -> bool:
+    """Fast, read-only liveness check; never raises or returns connection details."""
+    if db_mode() == "postgres":
+        return _pg_health_ok(timeout_s)
+    return _sqlite_health_ok(db_path, timeout_s)
 
 
 def is_busy_error(exc: BaseException) -> bool:

@@ -1,8 +1,9 @@
 """Read-only user statistics, history and ledger views.
 
 All money/statistics math is integer mu (1000 mu = 1 point). Ratios are integer
-basis points using floor division. Queries run in one read transaction on a
-connection opened with PRAGMA query_only=ON; nothing here writes or enqueues work.
+basis points using floor division. Queries run in one read-only database
+transaction (SQLite PRAGMA query_only or Postgres REPEATABLE READ READ ONLY);
+nothing here writes or enqueues work.
 """
 
 from __future__ import annotations
@@ -10,10 +11,10 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import sqlite3
 from dataclasses import dataclass
 
-from .db import resolve_db_path
+from .db import DbConnection, DbRow
+from .db import run_read as _db_run_read
 from .errors import ApiError
 
 MU_PER_POINT = 1000
@@ -46,33 +47,9 @@ def split_balance(mu: int) -> dict[str, int]:
     return {"balance_mu": total, "points": points, "remainder_mu": remainder}
 
 
-def _open_read_connection(db_path: str | None) -> sqlite3.Connection:
-    conn = sqlite3.connect(
-        resolve_db_path(db_path), timeout=5.0, isolation_level=None
-    )
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA query_only=ON")
-        conn.execute("PRAGMA busy_timeout=5000")
-    except BaseException:
-        conn.close()
-        raise
-    return conn
-
-
 def run_read(fn, db_path: str | None = None):
-    """Run a read-only callback inside one BEGIN transaction, then roll back."""
-    conn = _open_read_connection(db_path)
-    try:
-        conn.execute("BEGIN")
-        try:
-            result = fn(conn)
-        finally:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-        return result
-    finally:
-        conn.close()
+    """Run a read-only callback in one transaction (SQLite query_only / PG RR RO)."""
+    return _db_run_read(fn, db_path)
 
 
 @dataclass(frozen=True)
@@ -97,7 +74,7 @@ class _ReplaySide:
 
 
 def _replay_market_fills(
-    fills: list[sqlite3.Row],
+    fills: list[DbRow],
 ) -> dict[int, dict[str, _ReplaySide]]:
     positions: dict[int, dict[str, _ReplaySide]] = {}
     for fill in fills:
@@ -121,23 +98,23 @@ def _replay_market_fills(
     return positions
 
 
-def _fills_for_account(conn: sqlite3.Connection, account_id: int) -> list[sqlite3.Row]:
+def _fills_for_account(conn: DbConnection, account_id: int) -> list[DbRow]:
     return conn.execute(
         "SELECT t.id AS trade_id, t.market_id, t.qty, t.yes_price_mu, t.created_at, "
-        "o.outcome AS outcome, o.action AS action "
+        "o.outcome AS outcome, o.action AS action, o.id AS order_id "
         "FROM trades t JOIN orders o ON o.id = t.maker_order_id "
         "WHERE o.account_id = ? "
         "UNION ALL "
         "SELECT t.id AS trade_id, t.market_id, t.qty, t.yes_price_mu, t.created_at, "
-        "o.outcome AS outcome, o.action AS action "
+        "o.outcome AS outcome, o.action AS action, o.id AS order_id "
         "FROM trades t JOIN orders o ON o.id = t.taker_order_id "
         "WHERE o.account_id = ? "
-        "ORDER BY trade_id ASC",
+        "ORDER BY trade_id ASC, order_id ASC",
         (account_id, account_id),
     ).fetchall()
 
 
-def _forecasts_for_account(conn: sqlite3.Connection, account_id: int) -> list[Forecast]:
+def _forecasts_for_account(conn: DbConnection, account_id: int) -> list[Forecast]:
     fills = _fills_for_account(conn, account_id)
     positions = _replay_market_fills(fills)
     if not positions:
@@ -255,7 +232,7 @@ def compute_stats(forecasts: list[Forecast]) -> dict[str, object]:
     }
 
 
-def _current_yes_price(conn: sqlite3.Connection, market_id: int) -> int | None:
+def _current_yes_price(conn: DbConnection, market_id: int) -> int | None:
     last = conn.execute(
         "SELECT yes_price_mu FROM trades WHERE market_id = ? ORDER BY id DESC LIMIT 1",
         (market_id,),
@@ -286,7 +263,7 @@ def _current_yes_price(conn: sqlite3.Connection, market_id: int) -> int | None:
     return (best_bid + best_ask) // 2
 
 
-def _open_positions(conn: sqlite3.Connection, account_id: int) -> list[dict[str, object]]:
+def _open_positions(conn: DbConnection, account_id: int) -> list[dict[str, object]]:
     rows = conn.execute(
         "SELECT p.market_id, p.yes_qty, p.no_qty, p.reserved_yes, p.reserved_no, "
         "m.question "
@@ -331,7 +308,7 @@ def _open_positions(conn: sqlite3.Connection, account_id: int) -> list[dict[str,
     return result
 
 
-def get_dashboard(conn: sqlite3.Connection, account_id: int) -> dict[str, object]:
+def get_dashboard(conn: DbConnection, account_id: int) -> dict[str, object]:
     account = conn.execute(
         "SELECT id, balance_mu FROM accounts WHERE id = ?", (account_id,)
     ).fetchone()
@@ -340,11 +317,11 @@ def get_dashboard(conn: sqlite3.Connection, account_id: int) -> dict[str, object
     balance_mu = int(account["balance_mu"])
 
     reserved_row = conn.execute(
-        "SELECT COALESCE(SUM(reserved_mu), 0) FROM orders "
+        "SELECT CAST(COALESCE(SUM(reserved_mu), 0) AS BIGINT) FROM orders "
         "WHERE account_id = ? AND status = 'OPEN' AND action = 'BUY'",
         (account_id,),
     ).fetchone()
-    reserved_mu = int(reserved_row[0])
+    reserved_mu = _require_int(reserved_row[0], "reserved_mu")
 
     orders = conn.execute(
         "SELECT o.id, o.market_id, o.outcome, o.action, o.price_mu, o.qty, "
@@ -447,7 +424,7 @@ def _validate_limit(limit: int) -> int:
 
 
 def get_history(
-    conn: sqlite3.Connection,
+    conn: DbConnection,
     account_id: int,
     cursor: str | None = None,
     limit: int = DEFAULT_LIMIT,
@@ -530,7 +507,7 @@ def get_history(
 
 
 def get_ledger(
-    conn: sqlite3.Connection,
+    conn: DbConnection,
     account_id: int,
     cursor: str | None = None,
     limit: int = DEFAULT_LIMIT,

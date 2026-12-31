@@ -42,6 +42,8 @@ def test_health_is_public_and_does_not_write_database(tmp_path: Path) -> None:
             "status": "ok",
             "db_path": "health.db",
             "sync_mode": "FULL",
+            "db_mode": "sqlite",
+            "db_ok": True,
         }
         assert client.get("/health", headers={"Origin": "https://evil.example"}).status_code == 200
 
