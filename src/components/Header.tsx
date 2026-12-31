@@ -29,13 +29,13 @@ export function Header({ lang, onToggleLang, balanceMu, modeBadge }: HeaderProps
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <span
-                aria-hidden="true"
-                className="relative grid h-9 w-9 shrink-0 place-items-center rounded-control border border-gold bg-gold-soft shadow-card"
-              >
-                <span className="h-3.5 w-3.5 rotate-45 rounded-[2px] border-[3px] border-gold" />
-                <span className="absolute h-1.5 w-1.5 rotate-45 rounded-[1px] bg-violet" />
-              </span>
+              <img
+                src="/enasiz-mark.png"
+                alt=""
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-control border border-gold object-cover shadow-card"
+              />
               <h1 className="font-display text-[30px] font-bold leading-none text-ink">
                 enasiz
               </h1>
