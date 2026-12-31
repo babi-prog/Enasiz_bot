@@ -35,8 +35,9 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
     <article
       aria-labelledby={headingId}
       className={cn(
-        'relative overflow-hidden rounded-[26px] border border-line bg-surface shadow-[0_14px_32px_-24px_rgba(36,26,16,0.5)]',
-        market.featured && 'border-gold/60 shadow-[0_22px_46px_-26px_rgba(8,77,41,0.6)] ring-1 ring-gold/30',
+        'relative overflow-hidden rounded-card border border-line bg-card shadow-card active:border-line-strong active:bg-inset',
+        market.featured && 'border-gold/60',
+        !marketOpen && 'text-ink-2',
       )}
     >
       {market.featured && <TibebStrip />}
@@ -45,38 +46,38 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         {market.featured && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-gold/10 blur-2xl"
+            className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-gold/10"
           />
         )}
 
         <div className="relative flex flex-wrap items-center gap-1.5">
           {market.category && (
-            <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-green/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
+            <span className="inline-flex min-h-7 items-center gap-1.5 rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
               {t[market.category]}
             </span>
           )}
 
           {market.featured && (
-            <span className="inline-flex min-h-7 items-center gap-1 rounded-full bg-gold/20 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-ink ring-1 ring-gold/50">
+            <span className="inline-flex min-h-7 items-center gap-1 rounded-chip border border-gold bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
               <Sparkles aria-hidden="true" className="h-3 w-3" strokeWidth={2.2} />
               {t.featured}
             </span>
           )}
 
           {live && live.status !== 'OPEN' && (
-            <span className="inline-flex min-h-7 items-center rounded-full bg-bg px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted ring-1 ring-line">
+            <span className="inline-flex min-h-7 items-center rounded-chip border border-line bg-inset px-2.5 py-1 text-[11px] font-bold text-ink-2">
               {live.status}
             </span>
           )}
 
           {stale && (
-            <span className="inline-flex min-h-7 items-center rounded-full bg-terracotta/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-notext ring-1 ring-terracotta/25">
+            <span className="inline-flex min-h-7 items-center rounded-chip border border-warning bg-warning-soft px-2.5 py-1 text-[11px] font-bold text-warning">
               {t.stale}
             </span>
           )}
 
-          <span className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-bg/70 px-2.5 py-1 text-[11px] leading-none text-muted">
+          <span className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-chip border border-line bg-inset px-2.5 py-1 text-[11px] leading-none text-ink-2">
             <span className="shrink-0 font-semibold">{t.source}</span>
             <span className="truncate font-bold text-ink">{market.source}</span>
           </span>
@@ -85,10 +86,11 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         <h3
           id={headingId}
           className={cn(
-            'relative mt-3.5 font-display font-semibold text-ink',
+            'relative mt-3.5 font-display font-semibold',
+            marketOpen ? 'text-ink' : 'text-ink-2',
             market.featured
-              ? 'text-[22px] leading-[1.3] tracking-[-0.025em]'
-              : 'text-[18px] leading-[1.38] tracking-[-0.015em]',
+              ? 'text-[22px] leading-[1.3]'
+              : 'text-[18px] leading-[1.38]',
           )}
         >
           {market.question[lang]}
@@ -97,18 +99,18 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         <div className="relative mt-4">
           {yesPercent === null ? (
             <div className="flex items-center gap-2">
-              <span className="font-display text-[27px] font-bold leading-none tracking-[-0.03em] text-muted">
+              <span className="font-display text-[27px] font-bold leading-none text-ink-2">
                 —
               </span>
-              <span className="text-[12px] font-semibold text-muted">{t.noTrades}</span>
+              <span className="text-[12px] font-semibold text-ink-2">{t.noTrades}</span>
             </div>
           ) : (
             <>
               <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-[27px] font-bold leading-none tracking-[-0.03em] text-accent tabular-nums">
+                <span className="font-display text-[27px] font-bold leading-none text-yes tabular-nums">
                   {yesPercent}%
                 </span>
-                <span className="text-[12px] font-semibold text-muted">{t.chance}</span>
+                <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
               </div>
 
               <div
@@ -117,21 +119,21 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={yesPercent}
-                className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-terracotta shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)] ring-1 ring-black/5"
+                className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-well ring-1 ring-line"
               >
                 <div
-                  className="h-full rounded-full bg-green shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                  className="meter-fill h-full rounded-full bg-yes"
                   style={{ width: `${yesPercent}%` }}
                 />
               </div>
 
               <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold">
-                <span className="inline-flex items-center gap-1.5 text-accent">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-green ring-2 ring-gold/40" />
+                <span className="inline-flex items-center gap-1.5 text-yes">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-yes" />
                   {t.yes} {yesPercent}%
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-notext">
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-terracotta" />
+                <span className="inline-flex items-center gap-1.5 text-no">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-no" />
                   {t.no} {noPercent}%
                 </span>
               </div>
@@ -139,7 +141,7 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
           )}
         </div>
 
-        <div className="relative mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line/70 pt-3 text-[11px] font-medium text-muted">
+        <div className="relative mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3 text-[11px] font-medium text-ink-2">
           {market.resolves_on && (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-gold" strokeWidth={2.2} />
@@ -150,7 +152,7 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
 
           {typeof market.volume_points === 'number' && (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Activity aria-hidden="true" className="h-3.5 w-3.5 text-terracotta" strokeWidth={2.2} />
+              <Activity aria-hidden="true" className="h-3.5 w-3.5 stroke-violet" strokeWidth={2.2} />
               <span>{t.volume}</span>
               <span className="font-bold text-ink tabular-nums">{formatInt(market.volume_points)}</span>
               <span>{t.points}</span>
@@ -158,11 +160,8 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
           )}
 
           {market.mm_quoting && (
-            <span className="inline-flex min-h-6 items-center gap-1.5 rounded-full bg-accent/10 px-2 py-0.5 font-bold text-accent ring-1 ring-accent/20">
-              <span aria-hidden="true" className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-accent ring-1 ring-gold/40" />
-              </span>
+            <span className="inline-flex min-h-6 items-center gap-1.5 rounded-chip border border-yes/40 bg-yes-soft px-2 py-0.5 font-bold text-yes">
+              <span aria-hidden="true" className="relative inline-flex h-2 w-2 rounded-full bg-yes" />
               {t.quoting}
             </span>
           )}
@@ -175,10 +174,10 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
             onClick={() => onForecast(market, 'yes')}
             aria-label={`${t.forecast}: ${t.yes} ${tradeYesPrice !== null ? `${formatInt(tradeYesPrice)} mu` : t.noTrades}`}
             title={!marketOpen && live ? live.status : disabled ? t.liveReadOnly : undefined}
-            className="flex min-h-[52px] items-center justify-between gap-2 rounded-2xl bg-green px-3 py-2.5 text-[#fffaf0] shadow-[0_10px_20px_-12px_rgba(8,77,41,0.85)] ring-1 ring-gold/40 transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
+            className="flex min-h-[52px] items-center justify-between gap-2 rounded-control border border-yes bg-yes-soft px-3 py-2.5 text-yes transition duration-150 active:border-yes-press active:bg-yes-press active:text-on-yes disabled:cursor-not-allowed disabled:border-line disabled:bg-inset disabled:text-ink-3 disabled:shadow-none"
           >
             <span className="font-display text-[15px] font-bold">{t.yes}</span>
-            <span className="whitespace-nowrap rounded-full bg-[#fffaf0]/10 px-2.5 py-1 font-display text-[13px] font-bold text-gold tabular-nums ring-1 ring-gold/30">
+            <span className="whitespace-nowrap rounded-chip border border-current/40 px-2.5 py-1 font-display text-[13px] font-bold tabular-nums">
               {tradeYesPrice !== null ? `${formatInt(tradeYesPrice)} mu` : '—'}
             </span>
           </button>
@@ -189,10 +188,10 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
             onClick={() => onForecast(market, 'no')}
             aria-label={`${t.forecast}: ${t.no} ${tradeNoPrice !== null ? `${formatInt(tradeNoPrice)} mu` : t.noTrades}`}
             title={!marketOpen && live ? live.status : disabled ? t.liveReadOnly : undefined}
-            className="flex min-h-[52px] items-center justify-between gap-2 rounded-2xl bg-terracotta px-3 py-2.5 text-[#fffaf0] shadow-[0_10px_20px_-12px_rgba(179,64,42,0.8)] ring-1 ring-[#fffaf0]/15 transition duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:brightness-100 disabled:active:scale-100"
+            className="flex min-h-[52px] items-center justify-between gap-2 rounded-control border border-no bg-no-soft px-3 py-2.5 text-no transition duration-150 active:border-no-press active:bg-no-press active:text-on-no disabled:cursor-not-allowed disabled:border-line disabled:bg-inset disabled:text-ink-3 disabled:shadow-none"
           >
             <span className="font-display text-[15px] font-bold">{t.no}</span>
-            <span className="whitespace-nowrap rounded-full bg-[#3a1008]/25 px-2.5 py-1 font-display text-[13px] font-bold text-[#fffaf0] tabular-nums ring-1 ring-[#fffaf0]/20">
+            <span className="whitespace-nowrap rounded-chip border border-current/40 px-2.5 py-1 font-display text-[13px] font-bold tabular-nums">
               {tradeNoPrice !== null ? `${formatInt(tradeNoPrice)} mu` : '—'}
             </span>
           </button>

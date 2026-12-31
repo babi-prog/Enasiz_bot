@@ -15,14 +15,14 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
 
   if (newestFirst.length === 0) {
     return (
-      <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
+      <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
         <div
           aria-hidden="true"
-          className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-green/10 text-accent ring-1 ring-green/20"
+          className="mx-auto grid h-14 w-14 place-items-center rounded-control border border-gold/40 bg-gold-soft text-gold"
         >
           <Wallet className="h-6 w-6" strokeWidth={2} />
         </div>
-        <p className="mt-4 font-display text-[17px] font-semibold text-ink">{t.empty}</p>
+        <p className="mt-4 font-display text-[17px] font-semibold text-ink-2">{t.empty}</p>
       </div>
     )
   }
@@ -44,15 +44,15 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
         return (
           <article
             key={position.id}
-            className="relative overflow-hidden rounded-[24px] border border-line bg-surface p-4 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+            className="relative overflow-hidden rounded-card border border-line bg-card p-4 shadow-card"
           >
             <div className="flex items-start justify-between gap-3">
               <span
                 className={cn(
-                  'inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 font-display text-[12px] font-bold text-[#fffaf0]',
+                  'inline-flex min-h-7 items-center gap-1.5 rounded-chip px-2.5 py-1 font-display text-[12px] font-bold',
                   isYes
-                    ? 'bg-green ring-1 ring-gold/40'
-                    : 'bg-terracotta ring-1 ring-[#fffaf0]/20',
+                    ? 'bg-yes text-on-yes'
+                    : 'bg-no text-on-no',
                 )}
               >
                 {isYes ? (
@@ -63,13 +63,13 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
                 {isYes ? t.yes : t.no}
               </span>
               {market.category && (
-                <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                <span className="mt-1 text-[11px] font-bold text-ink-2">
                   {t[market.category]}
                 </span>
               )}
             </div>
 
-            <h3 className="mt-2.5 font-display text-[17px] font-semibold leading-[1.38] tracking-[-0.015em] text-ink">
+            <h3 className="mt-2.5 font-display text-[17px] font-semibold leading-[1.38] text-ink">
               {market.question[lang]}
             </h3>
 
@@ -77,9 +77,9 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
               {fields.map((field) => (
                 <div
                   key={field.label}
-                  className="min-w-0 rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5"
+                  className="min-w-0 rounded-control border border-line bg-inset px-3 py-2.5"
                 >
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">{field.label}</dt>
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">{field.label}</dt>
                   <dd className="mt-1 break-words font-display text-[15px] font-bold leading-tight text-ink tabular-nums">
                     {field.value}
                   </dd>
@@ -87,8 +87,8 @@ export function Portfolio({ positions, markets, lang }: PortfolioProps) {
               ))}
             </dl>
 
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-green px-3.5 py-3 text-[#fffaf0] ring-1 ring-gold/40">
-              <span className="text-[12px] font-semibold leading-snug text-[#f6f0e2]/85">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border border-gold bg-gold-soft px-3.5 py-3 text-ink">
+              <span className="text-[12px] font-semibold leading-snug text-ink-2">
                 {t.returnedIfCorrect}
               </span>
               <span className="ml-auto whitespace-nowrap font-display text-[16px] font-bold text-gold tabular-nums">

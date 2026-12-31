@@ -355,8 +355,8 @@ function App() {
       />
     ) : live.data ? (
       orderedMarkets.length === 0 ? (
-        <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
-          <p className="font-display text-[17px] font-semibold text-ink">{t.noMarkets}</p>
+        <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
+          <p className="font-display text-[17px] font-semibold text-ink-2">{t.noMarkets}</p>
         </div>
       ) : (
         <div className="mt-4 space-y-4">
@@ -385,8 +385,8 @@ function App() {
         }}
       />
     ) : orderedMarkets.length === 0 ? (
-      <div className="mt-4 rounded-[26px] border border-dashed border-line bg-surface/70 px-6 py-10 text-center">
-        <p className="font-display text-[17px] font-semibold text-ink">{t.noMarkets}</p>
+      <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
+        <p className="font-display text-[17px] font-semibold text-ink-2">{t.noMarkets}</p>
       </div>
     ) : (
       <div className="mt-4 space-y-4">
@@ -444,7 +444,7 @@ function App() {
         {orderActionError && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
+            className="mt-4 rounded-control border border-error bg-error-soft px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink"
           >
             {t.orderError}: {orderActionError}
           </div>
@@ -508,8 +508,8 @@ function App() {
   ) : null
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-bg font-sans text-ink antialiased selection:bg-gold/30 selection:text-ink">
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-bg shadow-[0_0_80px_rgba(36,26,16,0.10)]">
+    <div className="min-h-screen overflow-x-hidden bg-night font-sans text-ink antialiased selection:bg-gold/30 selection:text-ink">
+      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-night">
         <Header
           lang={lang}
           onToggleLang={handleToggleLang}
@@ -521,20 +521,20 @@ function App() {
           {outsideTelegram ? (
             <section
               role="status"
-              className="mt-4 overflow-hidden rounded-[26px] border border-line bg-surface shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+              className="mt-4 overflow-hidden rounded-card border border-line bg-card shadow-card"
             >
               <TibebStrip />
               <div className="px-5 py-8 text-center">
                 <div
                   aria-hidden="true"
-                  className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gold/15 text-ink ring-1 ring-gold/40"
+                  className="mx-auto grid h-14 w-14 place-items-center rounded-control border border-gold bg-gold-soft text-gold"
                 >
                   <Info className="h-6 w-6" strokeWidth={2.2} />
                 </div>
                 <h2 className="mt-4 font-display text-[19px] font-semibold leading-snug text-ink">
                   {t.openInTelegramTitle}
                 </h2>
-                <p className="mt-2 text-[13px] font-medium leading-relaxed text-muted">
+                <p className="mt-2 text-[13px] font-medium leading-relaxed text-ink-2">
                   {t.openInTelegramBody}
                 </p>
               </div>
@@ -544,7 +544,7 @@ function App() {
               {isLive && live.data && (live.stale || live.error) && (
                 <div
                   role="alert"
-                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-control border border-warning bg-warning-soft px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink"
                 >
                   <span className="min-w-0 flex-1">
                     {t.stale}
@@ -555,7 +555,7 @@ function App() {
                     onClick={() => {
                       void live.refresh()
                     }}
-                    className="min-h-9 rounded-xl border border-terracotta/40 bg-surface px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    className="min-h-9 rounded-control border border-warning bg-card px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold"
                   >
                     {t.retry}
                   </button>
@@ -564,17 +564,17 @@ function App() {
 
               <div
                 role="group"
-                className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-surface p-1 shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)]"
+                className="grid grid-cols-3 gap-1 rounded-card border border-line bg-nav p-1 shadow-card"
               >
             <button
               type="button"
               aria-pressed={view === 'markets'}
               onClick={() => handleViewChange('markets')}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                'inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150',
                 view === 'markets'
-                  ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
-                  : 'text-muted hover:bg-bg/70 hover:text-ink',
+                  ? 'nav-active bg-gold-soft text-gold'
+                  : 'text-ink-3 hover:bg-inset hover:text-ink',
               )}
             >
               {t.markets}
@@ -585,10 +585,10 @@ function App() {
               aria-pressed={view === 'portfolio'}
               onClick={() => handleViewChange('portfolio')}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-control px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150',
                 view === 'portfolio'
-                  ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
-                  : 'text-muted hover:bg-bg/70 hover:text-ink',
+                  ? 'nav-active bg-gold-soft text-gold'
+                  : 'text-ink-3 hover:bg-inset hover:text-ink',
               )}
             >
               {t.portfolio}
@@ -597,8 +597,8 @@ function App() {
                   className={cn(
                     'inline-flex min-h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-display text-[11px] font-bold tabular-nums',
                     view === 'portfolio'
-                      ? 'bg-[#fffaf0]/15 text-gold ring-1 ring-gold/30'
-                      : 'bg-gold/20 text-ink ring-1 ring-gold/40',
+                      ? 'bg-pressed text-gold ring-1 ring-gold/30'
+                      : 'bg-gold-soft text-gold ring-1 ring-gold/40',
                   )}
                 >
                   {formatInt(portfolioCount)}
@@ -611,10 +611,10 @@ function App() {
               aria-pressed={view === 'dashboard'}
               onClick={() => handleViewChange('dashboard')}
               className={cn(
-                'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                'inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-2 font-display text-[12px] font-bold leading-tight transition-all duration-150',
                 view === 'dashboard'
-                  ? 'bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
-                  : 'text-muted hover:bg-bg/70 hover:text-ink',
+                  ? 'nav-active bg-gold-soft text-gold'
+                  : 'text-ink-3 hover:bg-inset hover:text-ink',
               )}
             >
               {t.dashboard}
@@ -639,10 +639,10 @@ function App() {
                         aria-pressed={active}
                         onClick={() => handleCategoryChange(filter)}
                         className={cn(
-                          'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full border px-4 font-display text-[13px] font-bold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-bg active:scale-[0.98]',
+                          'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
                           active
-                            ? 'border-green bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.8)] ring-1 ring-gold/40'
-                            : 'border-line bg-surface text-muted hover:border-gold hover:text-ink',
+                            ? 'border-gold bg-pressed text-gold'
+                            : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
                         )}
                       >
                         {label}
@@ -662,7 +662,7 @@ function App() {
             </>
           )}
 
-          <footer className="mt-6 flex items-start gap-2 rounded-2xl border border-line/70 bg-surface/60 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
+          <footer className="mt-6 flex items-start gap-2 rounded-card border border-line bg-card px-3.5 py-3 text-[11px] leading-relaxed text-ink-2">
             <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" strokeWidth={2.2} />
             <p>{t.disclaimer}</p>
           </footer>
@@ -696,10 +696,10 @@ function App() {
         className="pointer-events-none fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-4"
       >
         {toast && (
-          <div className="flex min-h-12 items-center gap-2.5 rounded-full border border-gold/50 bg-green px-4 py-2.5 text-[#fffaf0] shadow-[0_18px_36px_-14px_rgba(8,77,41,0.85)]">
+          <div className="flex min-h-12 items-center gap-2.5 rounded-chip border border-success bg-success-soft px-4 py-2.5 text-ink shadow-card">
             <span
               aria-hidden="true"
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gold text-green"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-success text-on-yes"
             >
               <Check className="h-3.5 w-3.5" strokeWidth={3} />
             </span>

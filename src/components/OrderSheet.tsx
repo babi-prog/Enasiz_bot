@@ -316,7 +316,7 @@ function OrderSheetContent({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="absolute inset-0 bg-[rgba(18,11,5,0.65)] backdrop-blur-[2px]"
+        className="absolute inset-0 bg-scrim"
       />
 
       <div
@@ -330,7 +330,7 @@ function OrderSheetContent({
           transform: dragOffset > 0 ? `translate3d(0, ${dragOffset}px, 0)` : undefined,
           transition: dragging ? 'none' : 'transform 160ms ease-out',
         }}
-        className="relative z-10 flex max-h-[92dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[28px] border border-b-0 border-line bg-surface text-ink shadow-[0_-24px_60px_-20px_rgba(18,11,5,0.65)] outline-none"
+        className="relative z-10 flex max-h-[92dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-sheet border-t border-line bg-sheet text-ink shadow-card outline-none"
       >
         <div
           onPointerDown={handlePointerDown}
@@ -340,13 +340,13 @@ function OrderSheetContent({
           onLostPointerCapture={handleLostPointerCapture}
           className="flex shrink-0 cursor-grab touch-none select-none justify-center pb-2 pt-3 active:cursor-grabbing"
         >
-          <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-line" />
+          <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-line-strong" />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
           <div className="flex items-center justify-between gap-3">
             {market.category && (
-              <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-green/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
+              <span className="inline-flex min-h-7 items-center gap-1.5 rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
                 {t[market.category]}
               </span>
@@ -356,7 +356,7 @@ function OrderSheetContent({
               type="button"
               onClick={onClose}
               aria-label={t.close}
-              className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-bg hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+              className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-2 transition-colors hover:bg-inset hover:text-ink"
             >
               <X aria-hidden="true" className="h-5 w-5" strokeWidth={2.2} />
             </button>
@@ -364,7 +364,7 @@ function OrderSheetContent({
 
           <h2
             id={titleId}
-            className="mt-1.5 font-display text-[21px] font-semibold leading-[1.32] tracking-[-0.02em] text-ink"
+            className="mt-1.5 font-display text-[21px] font-semibold leading-[1.32] text-ink"
           >
             {market.question[lang]}
           </h2>
@@ -372,35 +372,28 @@ function OrderSheetContent({
           {live && stale && (
             <p
               role="status"
-              className="mt-3 rounded-xl border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-notext"
+              className="mt-3 rounded-control border border-warning bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-ink"
             >
               {t.stale}
             </p>
           )}
 
           <div className="mt-5">
-            <div className="text-[12px] font-bold text-muted">{t.yourForecast}</div>
-            <div className="mt-2 grid grid-cols-2 gap-2 rounded-2xl border border-line bg-bg/70 p-1.5">
+            <div className="text-[12px] font-bold text-ink-2">{t.yourForecast}</div>
+            <div className="mt-2 grid grid-cols-2 gap-2 rounded-card border border-line bg-inset p-1.5">
               <button
                 type="button"
                 aria-pressed={side === 'yes'}
                 onClick={() => chooseSide('yes')}
                 className={cn(
-                  'flex min-h-12 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                  'flex min-h-12 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition-all duration-150',
                   side === 'yes'
-                    ? 'bg-green text-[#fffaf0] shadow-[0_8px_18px_-12px_rgba(8,77,41,0.9)] ring-1 ring-gold/40'
-                    : 'text-accent hover:bg-surface',
+                    ? 'side-yes-selected border-yes bg-yes text-on-yes'
+                    : 'border-yes bg-yes-soft text-yes active:border-yes-press active:bg-yes-press active:text-on-yes',
                 )}
               >
                 <span className="font-display text-sm font-bold">{t.yes}</span>
-                <span
-                  className={cn(
-                    'whitespace-nowrap rounded-full px-2 py-0.5 font-display text-[12px] font-bold tabular-nums',
-                    side === 'yes'
-                      ? 'bg-[#fffaf0]/10 text-gold ring-1 ring-gold/30'
-                      : 'bg-surface text-ink ring-1 ring-line',
-                  )}
-                >
+                <span className="whitespace-nowrap rounded-chip border border-current/40 px-2 py-0.5 font-display text-[12px] font-bold tabular-nums">
                   {yesPrice === null ? '—' : money(yesPrice)}
                 </span>
               </button>
@@ -410,27 +403,20 @@ function OrderSheetContent({
                 aria-pressed={side === 'no'}
                 onClick={() => chooseSide('no')}
                 className={cn(
-                  'flex min-h-12 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold',
+                  'flex min-h-12 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition-all duration-150',
                   side === 'no'
-                    ? 'bg-terracotta text-[#fffaf0] shadow-[0_8px_18px_-12px_rgba(179,64,42,0.85)] ring-1 ring-[#fffaf0]/20'
-                    : 'text-notext hover:bg-surface',
+                    ? 'side-no-selected border-no bg-no text-on-no'
+                    : 'border-no bg-no-soft text-no active:border-no-press active:bg-no-press active:text-on-no',
                 )}
               >
                 <span className="font-display text-sm font-bold">{t.no}</span>
-                <span
-                  className={cn(
-                    'whitespace-nowrap rounded-full px-2 py-0.5 font-display text-[12px] font-bold tabular-nums',
-                    side === 'no'
-                      ? 'bg-[#3a1008]/25 text-[#fffaf0] ring-1 ring-[#fffaf0]/20'
-                      : 'bg-surface text-ink ring-1 ring-line',
-                  )}
-                >
+                <span className="whitespace-nowrap rounded-chip border border-current/40 px-2 py-0.5 font-display text-[12px] font-bold tabular-nums">
                   {noPrice === null ? '—' : money(noPrice)}
                 </span>
               </button>
             </div>
             {side === null && marketOpen && (
-              <p className="mt-2 text-[11px] font-semibold text-muted">{t.chooseSide}</p>
+              <p className="mt-2 text-[11px] font-semibold text-ink-2">{t.chooseSide}</p>
             )}
           </div>
 
@@ -439,7 +425,7 @@ function OrderSheetContent({
               <label htmlFor={inputId} className="text-[13px] font-bold text-ink">
                 {t.amount}
               </label>
-              <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-bg px-2.5 py-1 text-[11px] font-semibold text-muted ring-1 ring-line">
+              <span className="inline-flex flex-wrap items-center gap-1 rounded-chip bg-inset px-2.5 py-1 text-[11px] font-semibold text-ink-2 ring-1 ring-line">
                 {`${t.balance}: `}
                 <strong className="font-display font-bold text-ink tabular-nums">
                   {balanceMu === null ? '—' : formatExactMu(balanceMu, t.points)}
@@ -458,10 +444,10 @@ function OrderSheetContent({
                     aria-label={`${preset} ${t.points}`}
                     onClick={() => choosePreset(preset)}
                     className={cn(
-                      'min-h-11 rounded-xl border px-1 font-display text-sm font-bold tabular-nums transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:scale-[0.98]',
+                      'min-h-11 rounded-control border px-1 font-display text-sm font-bold tabular-nums transition-all duration-150 active:scale-[0.98]',
                       active
-                        ? 'border-green bg-green text-[#fffaf0] shadow-[0_8px_16px_-10px_rgba(8,77,41,0.85)] ring-1 ring-gold/40'
-                        : 'border-line bg-bg/60 text-ink hover:border-gold hover:bg-gold/10',
+                        ? 'border-gold bg-gold-soft text-gold'
+                        : 'border-line bg-card text-ink hover:border-line-strong',
                     )}
                   >
                     {preset}
@@ -484,54 +470,54 @@ function OrderSheetContent({
                 aria-invalid={!pointsValid}
                 aria-describedby={errorMessage ? errorId : undefined}
                 className={cn(
-                  'min-h-12 w-full rounded-2xl border bg-bg/60 px-4 pr-20 font-display text-[17px] font-bold tabular-nums text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-gold focus:ring-2 focus:ring-gold/30',
-                  errorMessage ? 'border-terracotta/70' : 'border-line',
+                  'min-h-12 w-full rounded-control border bg-well px-4 pr-20 font-display text-[17px] font-bold tabular-nums text-ink outline-none transition-colors placeholder:text-ink-3 focus:border-gold focus:ring-2 focus:ring-gold disabled:border-line disabled:bg-card disabled:text-ink-3',
+                  errorMessage ? 'border-error text-error' : 'border-line-strong',
                 )}
               />
-              <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-[12px] font-semibold text-muted">
+              <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-[12px] font-semibold text-ink-2">
                 {t.points}
               </span>
             </div>
           </div>
 
-          <div className="mt-4 rounded-[20px] border border-line bg-bg/50 p-3">
+          <div className="mt-4 rounded-card border border-line bg-inset p-3">
             <dl className="space-y-2.5 text-[13px]">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-muted">{t.price}</dt>
+                <dt className="text-ink-2">{t.price}</dt>
                 <dd className="ml-auto whitespace-nowrap font-display font-bold text-ink tabular-nums">
                   {priceMu === null ? '—' : money(priceMu)}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-muted">{t.shares}</dt>
+                <dt className="text-ink-2">{t.shares}</dt>
                 <dd className="ml-auto font-semibold text-ink tabular-nums">
                   {quote ? formatInt(quote.shares) : '—'}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-muted">{t.cost}</dt>
+                <dt className="text-ink-2">{t.cost}</dt>
                 <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
                   {quote ? money(quote.cost_mu) : '—'}
                 </dd>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-muted">{t.remainder}</dt>
+                <dt className="text-ink-2">{t.remainder}</dt>
                 <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
                   {quote ? money(quote.remainder_mu) : '—'}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line/80 pt-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2.5">
                 <dt className="font-semibold text-ink">{t.returnedIfCorrect}</dt>
-                <dd className="ml-auto whitespace-nowrap font-display text-[15px] font-bold text-accent tabular-nums">
+                <dd className="ml-auto whitespace-nowrap font-display text-[15px] font-bold text-success tabular-nums">
                   {quote ? money(quote.return_mu) : '—'}
                 </dd>
               </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-xl bg-green/10 px-3 py-2.5 ring-1 ring-green/20">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-control border border-success/40 bg-success-soft px-3 py-2.5">
                 <dt className="font-semibold text-ink">{t.net}</dt>
                 <dd
                   className={cn(
                     'ml-auto whitespace-nowrap font-display text-[15px] font-bold tabular-nums',
-                    quote ? 'text-accent' : 'text-muted',
+                    quote ? 'text-success' : 'text-ink-2',
                   )}
                 >
                   {quote ? `+${formatInt(quote.profit_mu)} mu` : '—'}
@@ -540,18 +526,18 @@ function OrderSheetContent({
             </dl>
           </div>
 
-          <p className="mt-3.5 flex items-start gap-2 rounded-2xl border border-dashed border-line px-3 py-3 text-[11px] leading-relaxed text-muted">
+          <p className="mt-3.5 flex items-start gap-2 rounded-card border border-dashed border-line-strong px-3 py-3 text-[11px] leading-relaxed text-ink-2">
             <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" strokeWidth={2.2} />
             <span>{t.disclaimer}</span>
           </p>
         </div>
 
-        <div className="shrink-0 border-t border-line bg-surface px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_24px_-22px_rgba(36,26,16,0.45)]">
+        <div className="shrink-0 border-t border-line bg-sheet px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-card">
           {errorMessage && (
             <p
               id={errorId}
               role="alert"
-              className="mb-2.5 flex items-start gap-1.5 text-[12px] font-semibold text-notext"
+              className="mb-2.5 flex items-start gap-1.5 text-[12px] font-semibold text-error"
             >
               <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
               {errorMessage}
@@ -560,7 +546,7 @@ function OrderSheetContent({
           {submitError && (
             <p
               role="alert"
-              className="mb-2.5 break-words rounded-xl border border-terracotta/40 bg-terracotta/10 px-3 py-2 text-[12px] font-semibold text-notext"
+              className="mb-2.5 break-words rounded-control border border-error bg-error-soft px-3 py-2 text-[12px] font-semibold text-ink"
             >
               {t.orderError}: {submitError}
             </p>
@@ -569,12 +555,12 @@ function OrderSheetContent({
             type="button"
             onClick={handleConfirm}
             disabled={!canConfirm || submitting}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-green px-5 font-display text-[15px] font-bold text-[#fffaf0] shadow-[0_12px_24px_-12px_rgba(8,77,41,0.8)] ring-1 ring-gold/40 transition duration-150 enabled:hover:brightness-110 enabled:active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:bg-line disabled:text-muted disabled:shadow-none disabled:ring-0"
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-control bg-gold px-5 font-display text-[15px] font-bold text-on-gold shadow-glow-gold transition duration-150 active:bg-gold-press disabled:cursor-not-allowed disabled:bg-inset disabled:text-ink-3 disabled:shadow-none"
           >
             {submitting ? (
               <span
                 aria-hidden="true"
-                className="h-4 w-4 animate-spin rounded-full border-2 border-gold/40 border-t-[#fffaf0]"
+                className="h-4 w-4 animate-spin rounded-full border-2 border-on-gold/40 border-t-on-gold"
               />
             ) : (
               <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.6} />

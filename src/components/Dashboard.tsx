@@ -105,7 +105,7 @@ export function Dashboard({
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-notext"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-error bg-error-soft px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink"
         >
           <span className="min-w-0 flex-1">
             {t.dashboardLoadError}
@@ -117,7 +117,7 @@ export function Dashboard({
             onClick={() => {
               void refresh()
             }}
-            className="min-h-9 rounded-xl border border-terracotta/40 bg-surface px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-9 rounded-control border border-error bg-card px-3 font-display text-[12px] font-bold text-ink transition-colors hover:border-gold disabled:cursor-not-allowed disabled:border-line disabled:bg-inset disabled:text-ink-3"
           >
             {t.retry}
           </button>
@@ -134,40 +134,40 @@ export function Dashboard({
         />
       )}
 
-      <section className="overflow-hidden rounded-[26px] border border-line bg-surface shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]">
+      <section className="overflow-hidden rounded-card border border-line bg-card shadow-card">
         <TibebStrip />
         <div className="p-4">
-          <div className="relative overflow-hidden rounded-[22px] bg-green px-4 py-4 text-[#fffaf0] shadow-[0_14px_30px_-16px_rgba(8,77,41,0.65)] ring-1 ring-gold/40">
+          <div className="relative overflow-hidden rounded-card border border-gold bg-gold-soft px-4 py-4 text-ink shadow-card">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rotate-45 rounded-[26px] border-[10px] border-gold/20"
+              className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rotate-45 rounded-card border-[10px] border-gold/20"
             />
             <div className="relative flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase leading-none tracking-[0.12em] text-gold">
+                <div className="text-[11px] font-bold leading-none text-gold">
                   {t.balance}
                 </div>
                 <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span className="font-display text-[34px] font-bold leading-none tracking-[-0.035em] text-[#fffaf0] tabular-nums">
+                  <span className="font-display text-[34px] font-bold leading-none text-gold tabular-nums">
                     {formatInt(balance.points)}
                   </span>
-                  <span className="text-[13px] font-semibold text-[#f6f0e2]/80">{t.points}</span>
+                  <span className="text-[13px] font-semibold text-ink-2">{t.points}</span>
                 </div>
-                <div className="mt-2 text-[12px] font-semibold text-[#f6f0e2]/85">
+                <div className="mt-2 text-[12px] font-semibold text-ink-2">
                   {t.remainderLabel}:{' '}
                   <span className="font-display font-bold tabular-nums text-gold">
                     {formatInt(balance.remainder_mu)} mu
                   </span>
                 </div>
               </div>
-              <div className="rounded-2xl border border-gold/30 bg-[#063d20] px-3 py-2.5 text-right">
-                <div className="text-[10px] font-bold uppercase tracking-[0.1em] text-gold">
+              <div className="rounded-control border border-gold bg-inset px-3 py-2.5 text-right">
+                <div className="text-[10px] font-bold text-gold">
                   {t.reserved}
                 </div>
-                <div className="mt-1 text-[12px] font-bold tabular-nums text-[#fffaf0]">
+                <div className="mt-1 text-[12px] font-bold tabular-nums text-ink">
                   {formatInt(reserved.points)} {t.points}
                 </div>
-                <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#f6f0e2]/80">
+                <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-ink-2">
                   + {formatInt(reserved.remainder_mu)} mu
                 </div>
               </div>
@@ -187,17 +187,17 @@ export function Dashboard({
           </h2>
         </div>
         {dashboard.positions.length === 0 ? (
-          <p className="rounded-[22px] border border-dashed border-line bg-surface/70 px-4 py-5 text-center text-[13px] font-medium text-muted">
+          <p className="rounded-card border border-dashed border-line-strong bg-card px-4 py-5 text-center text-[13px] font-medium text-ink-2">
             {t.noOpenPositions}
           </p>
         ) : (
           dashboard.positions.map((position) => (
             <article
               key={position.market_id}
-              className="rounded-[24px] border border-line bg-surface p-4 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+              className="rounded-card border border-line bg-card p-4 shadow-card"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex min-h-7 items-center rounded-full bg-gold/20 px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-[0.06em] text-ink ring-1 ring-gold/50">
+                <span className="inline-flex min-h-7 items-center rounded-chip border border-gold bg-gold-soft px-2.5 py-1 font-display text-[11px] font-bold text-gold">
                   {t.estimated}
                 </span>
                 <span className="font-display text-[12px] font-bold tabular-nums text-ink">
@@ -206,36 +206,36 @@ export function Dashboard({
                     : `${t.yes} ${formatInt(position.yes_price_mu)} mu`}
                 </span>
               </div>
-              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] tracking-[-0.015em] text-ink">
+              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] text-ink">
                 {position.question}
               </h3>
               <dl className="mt-3.5 grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.yesShares}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
                     {formatInt(position.yes_qty)}
                   </dd>
                 </div>
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.noShares}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
                     {formatInt(position.no_qty)}
                   </dd>
                 </div>
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.reservedYes}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
                     {formatInt(position.reserved_yes)}
                   </dd>
                 </div>
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.reservedNo}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
@@ -243,8 +243,8 @@ export function Dashboard({
                   </dd>
                 </div>
               </dl>
-              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border border-line/70 bg-bg/50 px-3 py-2.5">
-                <span className="text-[11px] font-semibold text-muted">
+              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-line bg-inset px-3 py-2.5">
+                <span className="text-[11px] font-semibold text-ink-2">
                   {t.estimatedValue}
                 </span>
                 <span className="font-display text-[15px] font-bold tabular-nums text-ink">
@@ -269,21 +269,21 @@ export function Dashboard({
           </h2>
         </div>
         {dashboard.open_orders.length === 0 ? (
-          <p className="rounded-[22px] border border-dashed border-line bg-surface/70 px-4 py-5 text-center text-[13px] font-medium text-muted">
+          <p className="rounded-card border border-dashed border-line-strong bg-card px-4 py-5 text-center text-[13px] font-medium text-ink-2">
             {t.noOpenOrders}
           </p>
         ) : (
           dashboard.open_orders.map((order) => (
             <article
               key={order.id}
-              className="rounded-[24px] border border-line bg-surface p-4 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+              className="rounded-card border border-line bg-card p-4 shadow-card"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
-                  className={`inline-flex min-h-7 items-center gap-1.5 rounded-full px-2.5 py-1 font-display text-[12px] font-bold text-[#fffaf0] ${
+                  className={`inline-flex min-h-7 items-center gap-1.5 rounded-chip px-2.5 py-1 font-display text-[12px] font-bold ${
                     order.side === 'yes'
-                      ? 'bg-green ring-1 ring-gold/40'
-                      : 'bg-terracotta ring-1 ring-[#fffaf0]/20'
+                      ? 'bg-yes text-on-yes'
+                      : 'bg-no text-on-no'
                   }`}
                 >
                   {order.side === 'yes' ? (
@@ -293,24 +293,24 @@ export function Dashboard({
                   )}
                   {t[order.side]}
                 </span>
-                <span className="inline-flex min-h-7 items-center rounded-full bg-green/10 px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
+                <span className="inline-flex min-h-7 items-center rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 font-display text-[11px] font-bold text-gold">
                   {order.action === 'sell' ? t.sellShares : t.actionForecast}
                 </span>
               </div>
-              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] tracking-[-0.015em] text-ink">
+              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] text-ink">
                 {order.question}
               </h3>
               <dl className="mt-3.5 grid grid-cols-2 gap-2.5">
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.price}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
                     {formatInt(order.price_mu)} mu
                   </dd>
                 </div>
-                <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-                  <dt className="text-[11px] font-semibold leading-snug text-muted">
+                <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+                  <dt className="text-[11px] font-semibold leading-snug text-ink-2">
                     {t.shares}
                   </dt>
                   <dd className="mt-1 font-display text-[15px] font-bold tabular-nums text-ink">
@@ -318,15 +318,15 @@ export function Dashboard({
                   </dd>
                 </div>
               </dl>
-              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-2xl border border-line/70 bg-bg/50 px-3 py-2.5">
-                <span className="text-[11px] font-semibold text-muted">
+              <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-line bg-inset px-3 py-2.5">
+                <span className="text-[11px] font-semibold text-ink-2">
                   {t.reserved}
                 </span>
                 <span className="font-display text-[13px] font-bold tabular-nums text-ink">
                   {formatInt(order.reserved_mu)} mu
                 </span>
               </div>
-              <p className="mt-2 text-[11px] font-medium text-muted">{order.created_at}</p>
+              <p className="mt-2 text-[11px] font-medium text-ink-3">{order.created_at}</p>
             </article>
           ))
         )}
@@ -334,7 +334,7 @@ export function Dashboard({
 
       <section
         aria-labelledby="dashboard-stats-heading"
-        className="overflow-hidden rounded-[26px] border border-line bg-surface p-4 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+        className="overflow-hidden rounded-card border border-line bg-card p-4 shadow-card"
       >
         <h2
           id="dashboard-stats-heading"
@@ -342,8 +342,8 @@ export function Dashboard({
         >
           {t.resultsAndStats}
         </h2>
-        <div className="mt-3 rounded-[20px] border border-line/70 bg-bg/50 p-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">
+        <div className="mt-3 rounded-card border border-line bg-inset p-3.5">
+          <div className="text-[11px] font-bold text-ink-2">
             {t.accuracy}
           </div>
           {stats.resolved === 0 || accuracyBps === null ? (
@@ -351,11 +351,11 @@ export function Dashboard({
               {t.noResultsYet}
             </p>
           ) : (
-            <p className="mt-1.5 font-display text-[30px] font-bold leading-none tracking-[-0.03em] tabular-nums text-accent">
+            <p className="mt-1.5 font-display text-[30px] font-bold leading-none tabular-nums text-success">
               {formatBpsPercent(accuracyBps)}
             </p>
           )}
-          <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-semibold text-muted">
+          <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] font-semibold text-ink-2">
             <span>
               {t.resolvedCount}:{' '}
               <strong className="font-display tabular-nums text-ink">
@@ -372,16 +372,16 @@ export function Dashboard({
         </div>
 
         <dl className="mt-3 grid grid-cols-2 gap-2.5">
-          <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-            <dt className="text-[11px] font-semibold leading-snug text-muted">
+          <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+            <dt className="text-[11px] font-semibold leading-snug text-ink-2">
               {t.currentStreak}
             </dt>
             <dd className="mt-1 font-display text-[20px] font-bold tabular-nums text-ink">
               {formatInt(stats.streak)}
             </dd>
           </div>
-          <div className="rounded-2xl border border-line/70 bg-bg/60 px-3 py-2.5">
-            <dt className="text-[11px] font-semibold leading-snug text-muted">
+          <div className="rounded-control border border-line bg-inset px-3 py-2.5">
+            <dt className="text-[11px] font-semibold leading-snug text-ink-2">
               {t.bestStreak}
             </dt>
             <dd className="mt-1 font-display text-[20px] font-bold tabular-nums text-ink">
@@ -392,9 +392,9 @@ export function Dashboard({
 
         <div className="mt-4">
           <h3 className="font-display text-[13px] font-bold text-ink">{t.calibration}</h3>
-          <div className="mt-2 overflow-x-auto rounded-2xl border border-line/70">
+          <div className="mt-2 overflow-x-auto rounded-control border border-line/70">
             <table className="w-full min-w-[400px] border-collapse text-left text-[11px]">
-              <thead className="bg-bg/70 text-muted">
+              <thead className="bg-inset text-ink-2">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-bold">
                     {t.priceBand}
@@ -448,30 +448,30 @@ export function Dashboard({
           {t.history}
         </h2>
         {history.length === 0 ? (
-          <p className="rounded-[22px] border border-dashed border-line bg-surface/70 px-4 py-5 text-center text-[13px] font-medium text-muted">
+          <p className="rounded-card border border-dashed border-line-strong bg-card px-4 py-5 text-center text-[13px] font-medium text-ink-2">
             {t.noHistoryYet}
           </p>
         ) : (
           history.map((item) => (
             <article
               key={`${item.kind}:${item.id}`}
-              className="rounded-[24px] border border-line bg-surface p-4 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+              className="rounded-card border border-line bg-card p-4 shadow-card"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex min-h-7 items-center rounded-full bg-green/10 px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-[0.06em] text-accent ring-1 ring-green/20">
+                <span className="inline-flex min-h-7 items-center rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 font-display text-[11px] font-bold text-gold">
                   {item.kind === 'result'
                     ? t.resultLabel
                     : item.action === 'sell'
                       ? t.actionReduced
                       : t.actionForecast}
                 </span>
-                <span className="text-[11px] font-medium text-muted">{item.created_at}</span>
+                <span className="text-[11px] font-medium text-ink-3">{item.created_at}</span>
               </div>
-              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] tracking-[-0.015em] text-ink">
+              <h3 className="mt-2.5 font-display text-[16px] font-semibold leading-[1.38] text-ink">
                 {item.question}
               </h3>
               {item.kind === 'result' ? (
-                <p className="mt-2 text-[12px] font-semibold leading-relaxed text-muted">
+                <p className="mt-2 text-[12px] font-semibold leading-relaxed text-ink-2">
                   {t.yourForecast}: <span className="text-ink">{t[item.side]}</span>
                   {' · '}
                   {t.resultLabel}:{' '}
@@ -483,7 +483,7 @@ export function Dashboard({
                   </span>
                 </p>
               ) : (
-                <p className="mt-2 text-[12px] font-semibold leading-relaxed text-muted">
+                <p className="mt-2 text-[12px] font-semibold leading-relaxed text-ink-2">
                   <span className="text-ink">{t[item.side]}</span>
                   {' · '}
                   <span className="tabular-nums text-ink">{formatInt(item.qty)}</span>{' '}
@@ -505,7 +505,7 @@ export function Dashboard({
         {historyLoadError && (
           <p
             role="alert"
-            className="rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold text-notext"
+            className="rounded-control border border-error bg-error-soft px-3.5 py-3 text-[12px] font-semibold text-ink"
           >
             {t.loadMoreError} {historyLoadError}
           </p>
@@ -517,7 +517,7 @@ export function Dashboard({
             onClick={() => {
               void loadMoreHistory()
             }}
-            className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-line bg-surface px-4 font-display text-[13px] font-bold text-ink shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)] transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex min-h-11 w-full items-center justify-center rounded-control border border-line bg-card px-4 font-display text-[13px] font-bold text-ink transition-colors hover:border-gold disabled:cursor-not-allowed disabled:border-line disabled:bg-inset disabled:text-ink-3"
           >
             {loadingMoreHistory ? t.loadingMore : t.loadMore}
           </button>
@@ -532,14 +532,14 @@ export function Dashboard({
           {t.ledger}
         </h2>
         {ledger.length === 0 ? (
-          <p className="rounded-[22px] border border-dashed border-line bg-surface/70 px-4 py-5 text-center text-[13px] font-medium text-muted">
+          <p className="rounded-card border border-dashed border-line-strong bg-card px-4 py-5 text-center text-[13px] font-medium text-ink-2">
             {t.noLedger}
           </p>
         ) : (
           ledger.map((item) => (
             <article
               key={item.id}
-              className="rounded-[22px] border border-line bg-surface px-4 py-3 shadow-[0_14px_32px_-24px_rgba(36,26,16,0.45)]"
+              className="rounded-card border border-line bg-card px-4 py-3 shadow-card"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-display text-[13px] font-bold text-ink">
@@ -547,14 +547,14 @@ export function Dashboard({
                 </span>
                 <span
                   className={`font-display text-[14px] font-bold tabular-nums ${
-                    item.delta_mu >= 0 ? 'text-accent' : 'text-notext'
+                    item.delta_mu >= 0 ? 'text-success' : 'text-ink-2'
                   }`}
                 >
                   {formatMuDelta(item.delta_mu)}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] font-medium text-muted">{item.created_at}</p>
-              <p className="mt-1.5 text-[12px] font-semibold text-muted">
+              <p className="mt-1 text-[11px] font-medium text-ink-3">{item.created_at}</p>
+              <p className="mt-1.5 text-[12px] font-semibold text-ink-2">
                 {t.balanceAfter}:{' '}
                 <span className="tabular-nums text-ink">
                   {exactBalanceText(item.balance_after_mu, t.points)}
@@ -566,7 +566,7 @@ export function Dashboard({
         {ledgerLoadError && (
           <p
             role="alert"
-            className="rounded-2xl border border-terracotta/40 bg-terracotta/10 px-3.5 py-3 text-[12px] font-semibold text-notext"
+            className="rounded-control border border-error bg-error-soft px-3.5 py-3 text-[12px] font-semibold text-ink"
           >
             {t.loadMoreError} {ledgerLoadError}
           </p>
@@ -578,7 +578,7 @@ export function Dashboard({
             onClick={() => {
               void loadMoreLedger()
             }}
-            className="flex min-h-11 w-full items-center justify-center rounded-2xl border border-line bg-surface px-4 font-display text-[13px] font-bold text-ink shadow-[0_10px_24px_-20px_rgba(36,26,16,0.45)] transition-colors hover:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex min-h-11 w-full items-center justify-center rounded-control border border-line bg-card px-4 font-display text-[13px] font-bold text-ink transition-colors hover:border-gold disabled:cursor-not-allowed disabled:border-line disabled:bg-inset disabled:text-ink-3"
           >
             {loadingMoreLedger ? t.loadingMore : t.loadMore}
           </button>
