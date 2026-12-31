@@ -18,8 +18,9 @@ chala) and babi. RULES FOR AGENTS:
 - Live: https://enasiz-bot.ethiodeploy.app/ (SQLite, wipes on redeploy,
   reseed after redeploy; dashboard live and Telegram-proven)
 - Repo HEAD on GitHub main: 172121a. Local HEAD ahead: G1 44f8861 +
-  G2 3690ba4 (not pushed, do not push until G4 — EthioDeploy
-  auto-redeploys on push and DATABASE_URL must not go live early).
+  G2 3690ba4 + G3 7904a52 + G4 verification commit (not pushed; do
+  not push without babi approval — EthioDeploy auto-redeploys on push
+  and DATABASE_URL must not go live early).
 - Open check for babi: was the Postgres addon already added in the
   EthioDeploy dashboard (DATABASE_URL possibly already in env)?
   Never paste the value anywhere; yes/no is enough.
@@ -48,13 +49,18 @@ errors; gate with PG skips is NOT passed.
   duplicate ledger refs. stats.py + dashboard routes still
   SQLite-only by design — that is G3. Standalone load/ scripts not
   run against Postgres (SQLite scripts; covered by new tests).
-- [ ] G3 reads/seed/health both modes (NEXT): stats + dashboard
-  /api/me/* reads identical JSON both modes, write-in-read fails,
-  seed idempotent incl. concurrent, /health db_mode/db_ok fast when
-  DB down with no host/URL leak, local proof both modes + data
-  survives restart, 15-user p50/p95 both modes (labelled local).
-  Handoff prompt: enasiz-g3-handoff.md (chala, 2026-12-30).
-- [ ] G4 clean venv, zero PG skips, audits, RSS, diff stat, report.
+- [x] G3 reads/seed/health both modes: commit 7904a52 local.
+  stats + dashboard /api/me/* reads identical JSON both modes,
+  write-in-read fails, seed idempotent incl. concurrent, /health
+  db_mode/db_ok fast when DB down with no host/URL leak, local proof
+  both modes + data survives restart, 15-user p50/p95 both modes
+  (labelled local). SQLite 107 passed/29 skipped; Postgres 136/0.
+- [x] G4 verification/report (this commit): clean venv install and
+  both-mode suites pass; backend/.venv ruff + both-mode suites pass;
+  frontend build 395.26kB JS raw; copy/storage/secret audits clean;
+  local 15-user RSS 60.867MB SQLite / 59.508MB Postgres; Postgres
+  peak app connections 4 (limit 4); EXPLAIN no harmful scan at demo
+  scale; no deploy-contract/frontend changes, only psycopg pin added.
 - [ ] Deploy: push once, /health db_mode=postgres db_ok=true, seed,
   redeploy, confirm data persists, test backup restore.
 
@@ -87,7 +93,8 @@ Local test Postgres: 127.0.0.1:55432, DB enasiz_test, binaries in
 - Frontend prototype fdb5e87..f22106c; backend 39da5a9..9da209e;
   integration f6f83e9..c0949e7; deploy fixes c27dec3..175a440;
   dashboard 81f5a5d..ca7ef02, trigger d2fc4e2/172121a;
-  Postgres G1 44f8861 + G2 3690ba4 (local only, no push until G4).
+  Postgres G1 44f8861 + G2 3690ba4 + G3 7904a52 + G4 verification
+  commit (local only, no push until babi approval).
 
 ## Update log
 - 2026-12-29 chala: tracker created. G1 accepted after audit.
@@ -108,3 +115,11 @@ Local test Postgres: 127.0.0.1:55432, DB enasiz_test, binaries in
 - 2026-12-31 G3 executor: running full ruff + pytest both modes (SQLite and local TEST_DATABASE_URL) before local commit.
 - 2026-12-31 G3 executor: final verification from backend: ruff check . clean; SQLite mode pytest -rs: 107 passed, 29 skipped (all PG tests exact skip message); Postgres mode pytest -rs (local TEST_DATABASE_URL): 136 passed, 0 skipped. G3 tests verified cross-mode JSON parity, read-only tx (RR RO/query_only), concurrent seed CLI+HTTP, sanitized fast health-down, local restart proof, and local 15-user read p50/p95; committing locally only (no push/deploy; wait for babi).
 - 2026-12-31 G3 executor: added test_postgres_g3.py (cross-mode JSON parity, read-only tx both modes, concurrent seed CLI/HTTP both modes, health/down sanitization, local restart proof). SQLite targeted G3: 3 passed, 6 skipped (exact PG message); ruff clean.
+- 2026-12-31 G4 executor: read PROGRESS.md; git log -4 matches G1 44f8861, G2 3690ba4, G3 7904a52 (HEAD 7904a52). Working tree has two pre-existing untracked user files (enasiz-PROGRESS.md, freebuff-chat-*.md); left untouched, not G1-G3 changes. Starting G4 verification only.
+- 2026-12-31 G4 executor: local Postgres 16 at 127.0.0.1:55432 accepting connections; starting clean Python 3.12 virtualenv install from backend/requirements.txt only.
+- 2026-12-31 G4 executor: clean venv install passed on Python 3.12.10: psycopg[binary]==3.3.10 installed (psycopg 3.3.10 + psycopg-binary 3.3.10), pytest 9.2.0, ruff 0.17.8, requirements only. Running full ruff+pytest both modes from clean venv.
+- 2026-12-31 G4 executor: clean venv full suite passed both modes: ruff clean; SQLite 107 passed/29 skipped (exact PG skip message); Postgres 136 passed/0 skipped. Running required backend/.venv full suite both modes + frontend build.
+- 2026-12-31 G4 executor: backend/.venv required full suite passed: ruff clean; SQLite 107 passed/29 skipped (exact PG message); Postgres 136 passed/0 skipped. Frontend npm run build passed: JS index-C-WejoIZ.js 395.26 kB raw (gzip 111.75 kB), ~0.07% vs live ~395 kB, well below 15% flag. Running copy/storage/secret audits.
+- 2026-12-31 G4 executor: audits clean: banned-copy grep src = 0 matches; storage audit = no localStorage/sessionStorage/indexedDB/cookie calls (JWT module memory only; only explanatory comment); secret scan diff 172121a..HEAD + git log messages = 0 log hits, diff hits only test fixtures/examples/doc words/load constant name, no live secrets; nixpacks.toml unchanged, no frontend/src/package changes, requirements only adds psycopg[binary]==3.3.10; diff 172121a..HEAD touches 23 expected files. Starting local 15-user RSS + PG connection peak measurement.
+- 2026-12-31 G4 executor: local 15-user x 30 load measurements (Windows local; actual uvicorn child process measured after correcting Windows venv launcher child-PID, not comparable to EthioDeploy 256MB Linux): SQLite peak RSS 60.867MB; Postgres peak RSS 59.508MB (both well under 150MB flag); invariants hold. Postgres peak app DB connections = 4 observed (baseline 0; max expected pool 1 writer + 2 readers + 1 LeaderGuard = 4), never exceeded; SQLite is file DB so no server connection count.
+- 2026-12-31 G4 executor: Postgres EXPLAIN at demo scale (15 accounts, 24 markets, 144 orders, 72 trades; ANALYZE): fills replay 0.695ms execution, plan uses hash joins after seq scans on tiny tables; indexes present on orders.account_id (idx_orders_account etc) and trades maker/taker order ids. Resolved/void load 0.198ms execution, seq scan on 24 markets + sort; index idx_markets_status_resolved_at_id (status, resolved_at, id) present. No scan harmful at 15 users; no rewrite.
