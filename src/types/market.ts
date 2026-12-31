@@ -1,6 +1,7 @@
 export type Lang = 'en' | 'am'
 export type Category = 'tech' | 'sports' | 'weather' | 'culture' | 'exams'
 export type Side = 'yes' | 'no'
+export type HorizonBucket = 'short' | 'long'
 export type Localized = Record<Lang, string>
 export interface BookLevel { price_mu: number; shares: number }
 export interface LiveMarketMeta {
@@ -20,7 +21,8 @@ export interface LiveMarketMeta {
 }
 export interface Market {
   id: string; category?: Category; question: Localized; source: string
-  resolves_on?: string; volume_points?: number; yes_price_mu: number | null
+  resolves_on?: string; resolve_at?: string | null; bucket?: HorizonBucket
+  volume_points?: number; yes_price_mu: number | null
   featured?: boolean; mm_quoting?: boolean
   book: { bids: BookLevel[]; asks: BookLevel[] }
   live?: LiveMarketMeta
@@ -43,6 +45,8 @@ export interface ApiMarket {
   collateral_mu: number
   created_at: string
   resolved_at: string | null
+  resolve_at: string | null
+  bucket: HorizonBucket
 }
 export interface ApiBookOrder {
   order_id: number

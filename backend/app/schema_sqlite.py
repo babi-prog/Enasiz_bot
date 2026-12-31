@@ -75,7 +75,8 @@ MARKET_STATEMENTS: tuple[str, ...] = (
         collateral_mu INTEGER NOT NULL DEFAULT 0
             CONSTRAINT ck_markets_collateral_nonnegative CHECK(collateral_mu >= 0),
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        resolved_at TEXT
+        resolved_at TEXT,
+        resolve_at TEXT
     )
     """,
     """
@@ -215,6 +216,9 @@ def init_markets(conn: Any) -> None:
         conn.execute("ALTER TABLE accounts ADD COLUMN is_bot INTEGER NOT NULL DEFAULT 0")
     for stmt in MARKET_STATEMENTS:
         conn.execute(stmt)
+    market_cols = {row[1] for row in conn.execute("PRAGMA table_info(markets)").fetchall()}
+    if "resolve_at" not in market_cols:
+        conn.execute("ALTER TABLE markets ADD COLUMN resolve_at TEXT")
 
 
 def init_demo(conn: Any) -> None:

@@ -311,7 +311,7 @@ def _timestamp_values(value) -> list[str]:
     found: list[str] = []
     if isinstance(value, dict):
         for key, child in value.items():
-            if key in ("created_at", "resolved_at") and isinstance(child, str):
+            if key in ("created_at", "resolved_at", "resolve_at") and isinstance(child, str):
                 found.append(child)
             else:
                 found.extend(_timestamp_values(child))

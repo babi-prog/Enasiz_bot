@@ -22,6 +22,7 @@ class SeedMarket:
     question: str
     resolution_source: str
     fallback_source: str
+    resolve_at: str
 
 
 SEED_MARKETS: tuple[SeedMarket, ...] = (
@@ -30,24 +31,28 @@ SEED_MARKETS: tuple[SeedMarket, ...] = (
         question="Will Addis Ababa get rain in the first week of April 2027?",
         resolution_source="National Meteorology Agency (demo fixture)",
         fallback_source="Manual review by demo operator",
+        resolve_at="2027-04-07 00:00:00",
     ),
     SeedMarket(
         key="boston-marathon-2027",
         question="Will an Ethiopian athlete win the 2027 Boston Marathon title?",
         resolution_source="Official race results (demo fixture)",
         fallback_source="Manual review by demo operator",
+        resolve_at="2027-04-20 00:00:00",
     ),
     SeedMarket(
         key="grade-12-pass-2027",
         question="Will the 2027 Grade 12 national exam pass rate exceed 10%?",
         resolution_source="Education Ministry release (demo fixture)",
         fallback_source="Manual review by demo operator",
+        resolve_at="2027-09-30 00:00:00",
     ),
     SeedMarket(
         key="moon-landing-2027",
         question="Will people land on the Moon before 31 December 2027?",
         resolution_source="Space agency reports (demo fixture)",
         fallback_source="Manual review by demo operator",
+        resolve_at="2027-12-31 00:00:00",
     ),
 )
 
@@ -81,17 +86,26 @@ def seed_demo_markets(db_path: str | None = None) -> dict[str, object]:
                 ).fetchone()
             if row is None:
                 row = conn.execute(
-                    "INSERT INTO markets(question, resolution_source, fallback_source) "
-                    "VALUES (?, ?, ?) RETURNING *",
+                    "INSERT INTO markets(question, resolution_source, fallback_source, resolve_at) "
+                    "VALUES (?, ?, ?, ?) RETURNING *",
                     (
                         spec.question.strip(),
                         spec.resolution_source.strip(),
                         spec.fallback_source.strip(),
+                        spec.resolve_at,
                     ),
                 ).fetchone()
                 created_ids.append(int(row["id"]))
             else:
                 existing_ids.append(int(row["id"]))
+                if row["resolve_at"] is None:
+                    conn.execute(
+                        "UPDATE markets SET resolve_at = ? WHERE id = ? AND resolve_at IS NULL",
+                        (spec.resolve_at, row["id"]),
+                    )
+                    row = conn.execute(
+                        "SELECT * FROM markets WHERE id = ?", (row["id"],)
+                    ).fetchone()
             if marker is None:
                 conn.execute(
                     "INSERT INTO seed_markers(seed_key, market_id) VALUES (?, ?)",

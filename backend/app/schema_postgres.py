@@ -88,9 +88,11 @@ MARKET_STATEMENTS: tuple[str, ...] = (
         collateral_mu BIGINT NOT NULL DEFAULT 0
             CONSTRAINT ck_markets_collateral_nonnegative CHECK(collateral_mu >= 0),
         created_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('second', now()),
-        resolved_at TIMESTAMPTZ
+        resolved_at TIMESTAMPTZ,
+        resolve_at TIMESTAMPTZ
     )
     """,
+    "ALTER TABLE markets ADD COLUMN IF NOT EXISTS resolve_at TIMESTAMPTZ",
     """
     CREATE TABLE IF NOT EXISTS positions (
         account_id BIGINT NOT NULL

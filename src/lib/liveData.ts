@@ -30,6 +30,8 @@ export function mapLiveMarket(api: ApiMarket, book: ApiBook, fetchedAtMs: number
     id: String(api.id),
     question: { en: api.question, am: api.question },
     source: api.resolution_source,
+    resolve_at: api.resolve_at,
+    bucket: api.bucket,
     yes_price_mu: book.last_trade_yes_price_mu,
     featured: false,
     mm_quoting: mmQuoting,

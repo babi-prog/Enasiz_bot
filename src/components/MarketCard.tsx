@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { Activity, CalendarDays, Sparkles } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
+import { formatHorizonLabel } from '../lib/horizon'
 import { cn, complementPrice, formatInt, priceToPercent } from '../lib/utils'
 import type { Lang, Market, Side } from '../types/market'
 import { TibebStrip } from './TibebStrip'
@@ -30,6 +31,9 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
   const marketOpen = !live || live.status === 'OPEN'
   const yesDisabled = Boolean(disabled) || !marketOpen || tradeYesPrice === null
   const noDisabled = Boolean(disabled) || !marketOpen || tradeNoPrice === null
+  const horizonLabel = market.resolve_at
+    ? formatHorizonLabel(market.resolve_at, lang, t)
+    : null
 
   return (
     <article
@@ -142,6 +146,13 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         </div>
 
         <div className="relative mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-3 text-[11px] font-medium text-ink-2">
+          {horizonLabel && (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-gold" strokeWidth={2.2} />
+              <span className="font-bold text-ink">{horizonLabel}</span>
+            </span>
+          )}
+
           {market.resolves_on && (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-gold" strokeWidth={2.2} />

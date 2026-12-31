@@ -18,6 +18,7 @@ import {
   placeOrderWithRetry,
   selectDataMode,
 } from './lib/api'
+import { marketHorizon, type HorizonFilter } from './lib/horizon'
 import { WebApp } from './lib/telegram'
 import { useDashboardData, type DashboardMode } from './lib/useDashboard'
 import { useLiveSession } from './lib/useLiveSession'
@@ -44,6 +45,12 @@ interface PendingLiveOrder {
 }
 
 const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'tech', 'sports', 'weather', 'culture', 'exams']
+const HORIZON_FILTERS: HorizonFilter[] = ['all', 'short', 'long']
+const HORIZON_FILTER_KEYS: Record<HorizonFilter, DictKey> = {
+  all: 'all',
+  short: 'shortTerm',
+  long: 'longTerm',
+}
 
 let positionSequence = 0
 
@@ -79,6 +86,7 @@ function App() {
 
   const [lang, setLang] = useState<Lang>(detectInitialLang)
   const [category, setCategory] = useState<CategoryFilter>('all')
+  const [horizon, setHorizon] = useState<HorizonFilter>('all')
   const [view, setView] = useState<View>('markets')
   const [mockBalanceMu, setMockBalanceMu] = useState(WELCOME_GRANT_MU)
   const [mockPositions, setMockPositions] = useState<Position[]>([])
@@ -192,6 +200,12 @@ function App() {
     setCategory(next)
   }
 
+  function handleHorizonChange(next: HorizonFilter) {
+    if (next === horizon) return
+    haptic('select')
+    setHorizon(next)
+  }
+
   function handleForecast(market: Market, side: Side) {
     if (isLive && (!market.live || market.live.status !== 'OPEN')) return
     haptic('select')
@@ -203,6 +217,7 @@ function App() {
     haptic('select')
     setOrderError(null)
     setCategory('all')
+    setHorizon('all')
     setView('markets')
     const markets = isLive ? (live.data?.markets ?? []) : isMock ? (mockMarkets ?? []) : []
     const match = markets.find(
@@ -334,9 +349,21 @@ function App() {
   }
 
   const frameMarkets = isLive ? (live.data?.markets ?? []) : isMock ? (mockMarkets ?? []) : []
+  const horizonCounts: Record<HorizonFilter, number> = {
+    all: frameMarkets.length,
+    short: 0,
+    long: 0,
+  }
+  for (const market of frameMarkets) {
+    horizonCounts[marketHorizon(market)] += 1
+  }
+  const horizonMarkets =
+    horizon === 'all'
+      ? frameMarkets
+      : frameMarkets.filter((market) => marketHorizon(market) === horizon)
   const filteredMarkets = isMock
-    ? frameMarkets.filter((market) => category === 'all' || market.category === category)
-    : frameMarkets
+    ? horizonMarkets.filter((market) => category === 'all' || market.category === category)
+    : horizonMarkets
   const orderedMarkets = isMock
     ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
     : filteredMarkets
@@ -623,6 +650,41 @@ function App() {
 
           {view === 'markets' ? (
             <>
+              <div
+                role="group"
+                aria-label={t.markets}
+                className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {HORIZON_FILTERS.map((filter) => {
+                  const label = t[HORIZON_FILTER_KEYS[filter]]
+                  const active = horizon === filter
+                  return (
+                    <button
+                      key={filter}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleHorizonChange(filter)}
+                      className={cn(
+                        'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
+                        active
+                          ? 'border-gold bg-pressed text-gold'
+                          : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
+                      )}
+                    >
+                      {label}
+                      <span
+                        className={cn(
+                          'inline-flex min-h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-display text-[11px] font-bold tabular-nums',
+                          active ? 'bg-gold-soft text-gold' : 'bg-inset text-ink-2',
+                        )}
+                      >
+                        {formatInt(horizonCounts[filter])}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+
               {isMock && (
                 <div
                   role="group"

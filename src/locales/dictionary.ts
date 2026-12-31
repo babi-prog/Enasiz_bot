@@ -75,6 +75,10 @@ const en = {
   forecastAgain: 'Forecast again',
   dismiss: 'Dismiss',
   chooseSide: 'Choose Yes or No to continue',
+  shortTerm: 'Short-term',
+  longTerm: 'Long-term',
+  resolvesInDays: 'Resolves in {days}d',
+  resolvesOnDate: 'Resolves {date}',
 }
 export type DictKey = keyof typeof en
 const am: Record<DictKey, string> = {
@@ -156,5 +160,9 @@ const am: Record<DictKey, string> = {
   forecastAgain: 'እንደገና ይተንብዩ',
   dismiss: 'አስወግድ',
   chooseSide: 'ለመቀጠል አዎ ወይም አይ ይምረጡ',
+  shortTerm: 'የአጭር ጊዜ',
+  longTerm: 'የረጅም ጊዜ',
+  resolvesInDays: 'በ{days} ቀናት ውስጥ ይታወቃል',
+  resolvesOnDate: 'ውጤቱ {date} ይታወቃል',
 }
 export const dictionary = { en, am }

@@ -21,6 +21,7 @@ class MarketCreateRequest(BaseModel):
     question: StrictStr
     resolution_source: StrictStr
     fallback_source: StrictStr
+    resolve_at: StrictStr | None = None
 
 
 class ResolveRequest(BaseModel):
@@ -96,6 +97,7 @@ def register_market_routes(app: FastAPI) -> None:
                 body.question,
                 body.resolution_source,
                 body.fallback_source,
+                body.resolve_at,
             )
         except ApiError as exc:
             raise _to_http(exc) from exc
@@ -119,9 +121,15 @@ def register_market_routes(app: FastAPI) -> None:
         return JSONResponse(status_code=200, content=result)
 
     @router.get("/markets")
-    async def list_markets(request: Request) -> JSONResponse:
+    async def list_markets(
+        request: Request,
+        bucket: str | None = Query(default=None),
+    ) -> JSONResponse:
         cfg = request.app.state.settings
-        result = await asyncio.to_thread(markets.list_markets, cfg.db_path)
+        try:
+            result = await asyncio.to_thread(markets.list_markets, cfg.db_path, bucket)
+        except ApiError as exc:
+            raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=result)
 
     @router.get("/markets/{market_id}")
