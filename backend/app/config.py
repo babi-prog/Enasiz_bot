@@ -126,6 +126,8 @@ class Settings:
     sqlite_synchronous: str = "FULL"
     matcher_writer_mode: str = "long-lived"
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
+    telegram_webhook_secret: str = ""
+    public_base_url: str = ""
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:
@@ -142,6 +144,8 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         sqlite_synchronous=parse_synchronous(os.environ.get("SQLITE_SYNCHRONOUS")),
         matcher_writer_mode=parse_writer_mode(os.environ.get("MATCHER_WRITER_MODE")),
         cors_origins=parse_cors_origins(os.environ.get("CORS_ORIGINS")),
+        telegram_webhook_secret=os.environ.get("TELEGRAM_WEBHOOK_SECRET", ""),
+        public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip(),
     )
 
 

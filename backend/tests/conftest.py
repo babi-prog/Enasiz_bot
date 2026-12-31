@@ -51,12 +51,14 @@ def _sqlite_default_env(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture(autouse=True)
 def _block_real_telegram(monkeypatch: pytest.MonkeyPatch):
     """Never let any test reach the real Telegram API."""
-    from app import notifications
+    from app import notifications, telegram_bot
 
     def _blocked(*args, **kwargs):
         raise AssertionError("real Telegram is disabled in tests")
 
     monkeypatch.setattr(notifications, "send_telegram", _blocked)
+    monkeypatch.setattr(telegram_bot, "send_message", _blocked)
+    monkeypatch.setattr(telegram_bot, "_post_telegram", _blocked)
 
 
 @pytest.fixture()

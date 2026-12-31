@@ -20,6 +20,7 @@ from .markets import backfill_resolve_at, init_markets_schema
 from .matcher import Matcher
 from .routes_dashboard import register_dashboard_routes
 from .routes_markets import register_market_routes
+from .telegram_bot import register_telegram_routes
 
 DEFAULT_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "dist"
 
@@ -65,6 +66,17 @@ def create_app(
                 await asyncio.to_thread(
                     mm_bot.backfill_open_markets, cfg.db_path, matcher.mm_bot_id
                 )
+
+            if cfg.bot_token and cfg.telegram_webhook_secret and cfg.public_base_url:
+                if await asyncio.to_thread(leader_guard.ensure_leader):
+                    from . import telegram_bot
+
+                    await asyncio.to_thread(
+                        telegram_bot.register_startup,
+                        cfg.bot_token,
+                        cfg.telegram_webhook_secret,
+                        cfg.public_base_url,
+                    )
 
             if cfg.bot_token:
                 from . import notifications
@@ -138,6 +150,7 @@ def create_app(
     register_auth_routes(app)
     register_market_routes(app)
     register_dashboard_routes(app)
+    register_telegram_routes(app)
 
     if cfg.demo_deposits_enabled:
         from .demo.gateway import gateway_from_env
