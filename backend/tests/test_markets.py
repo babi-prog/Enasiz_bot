@@ -16,6 +16,7 @@ from app.ledger import create_account_tx, get_balance
 from app.main import create_app
 from app.markets import (
     create_market_tx,
+    get_book,
     init_markets_schema,
     list_open_market_ids,
 )
@@ -190,7 +191,8 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
     a = _acct(db, 3101)
     b = _acct(db, 3102)
     c = _acct(db, 3103)
-    total_deposits = 4 * 1_000_000
+    bot_balance_expected = 1_000_000 + mm_bot.BOT_FUNDING_MU
+    total_deposits = 3 * 1_000_000 + bot_balance_expected
 
     def _collateral() -> int:
         conn = connect(db)
@@ -231,7 +233,7 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
         assert bot_balance >= 0
         return total, bot_balance
 
-    assert _assert_no_negative_accounts() == (total_deposits, 1_000_000)
+    assert _assert_no_negative_accounts() == (total_deposits, bot_balance_expected)
 
     # Maker A bids YES at 600 (reserves 6,000); B buys NO at 400 -> MINT at yes 600.
     r_yes = _place(db, a, mid, "a-buy-yes-600", "YES", "BUY", 600, 10)
@@ -247,7 +249,7 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
     assert _collateral() == 10_000
     total, bot_balance = _assert_no_negative_accounts()
     assert total + _collateral() == total_deposits
-    assert bot_balance == 1_000_000
+    assert bot_balance == bot_balance_expected
 
     # A resells all 10 YES at 900 to C -> TRANSFER at 900 (collateral stays 10,000).
     r_sell = _place(db, a, mid, "a-sell-yes-900", "YES", "SELL", 900, 10)
@@ -264,7 +266,7 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
     assert _collateral() == 10_000
     total, bot_balance = _assert_no_negative_accounts()
     assert total + _collateral() == total_deposits
-    assert bot_balance == 1_000_000
+    assert bot_balance == bot_balance_expected
 
     # VOID pays 500 per share to the current YES holder (C) and NO holder (B).
     resolved = _resolve(db, mid, "VOID")
@@ -283,8 +285,8 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
     assert _collateral() == 0
 
     total, bot_balance = _assert_no_negative_accounts()
-    assert total == total_deposits  # all 4,000,000 mu conserved across accounts
-    assert bot_balance == 1_000_000  # system account untouched, never negative
+    assert total == total_deposits  # all granted mu conserved across accounts
+    assert bot_balance == bot_balance_expected  # system account untouched, never negative
 
     conn = connect(db)
     try:
@@ -303,7 +305,7 @@ def test_mint_resell_void_conserves_mu_no_negative_system_accounts(tmp_path) -> 
                 "SELECT COUNT(*) FROM ledger_entries WHERE kind IN "
                 "('GRANT','DEMO_DEPOSIT','DRIP')"
             ).fetchone()[0]
-            == 4
+            == 5
         )
     finally:
         conn.close()
@@ -1112,3 +1114,106 @@ def test_bot_not_requoted_after_resolve_and_open_market_ids(tmp_path) -> None:
         assert all(not lvl["orders"] for lvl in b0["bids"] + b0["asks"])
         assert list_open_market_ids(db) == [mids[1]]
         assert invariants.check(db) == []
+
+
+def test_mm_bot_quotes_all_open_markets_beyond_old_cap(tmp_path) -> None:
+    db = _db(tmp_path)
+    app = create_app(_settings(db), mm_enabled=True)
+    with TestClient(app) as client:
+        mids = []
+        for i in range(15):
+            r = client.post(
+                "/api/admin/markets",
+                json={
+                    "question": f"Cap test market {i}?",
+                    "resolution_source": "s",
+                    "fallback_source": "f",
+                },
+                headers={"X-Admin-Key": ADMIN},
+            )
+            assert r.status_code == 200, r.text
+            mids.append(int(r.json()["id"]))
+
+        def all_quoted():
+            books = []
+            for mid in mids:
+                book = client.get(f"/api/markets/{mid}/book").json()
+                bot_bid = any(
+                    o["is_bot"] for lvl in book["bids"] for o in lvl["orders"]
+                )
+                bot_ask = any(
+                    o["is_bot"] for lvl in book["asks"] for o in lvl["orders"]
+                )
+                if not (bot_bid and bot_ask):
+                    return None
+                books.append(book)
+            return books
+
+        books = _wait_until(all_quoted, timeout=15.0)
+        assert books, "mm_bot did not quote all 15 open markets"
+        assert len(books) == 15
+        for book in books:
+            assert book["bids"] and book["asks"]
+    assert invariants.check(db) == []
+
+
+def test_mm_bot_backfill_quotes_empty_open_market_idempotently(tmp_path) -> None:
+    db = _db(tmp_path)
+    bot_id = mm_bot.ensure_bot_account(db)
+    mid = _market(db)
+    resolved_mid = _market(db)
+    _resolve(db, resolved_mid, "YES")
+
+    before = get_book(db, mid)
+    assert before["bids"] == [] and before["asks"] == []
+
+    first = mm_bot.backfill_open_markets(db, bot_id)
+    assert first["requoted_market_ids"] == [mid]
+    book = get_book(db, mid)
+    assert book["bids"] and book["asks"]
+    assert all(
+        o["is_bot"] for lvl in book["bids"] + book["asks"] for o in lvl["orders"]
+    )
+    assert get_book(db, resolved_mid)["bids"] == []
+
+    def open_bot_order_count() -> tuple[int, int]:
+        conn = connect(db)
+        try:
+            open_count = conn.execute(
+                "SELECT COUNT(*) FROM orders WHERE account_id = ? AND status = 'OPEN'",
+                (bot_id,),
+            ).fetchone()[0]
+            total_count = conn.execute(
+                "SELECT COUNT(*) FROM orders WHERE account_id = ?", (bot_id,)
+            ).fetchone()[0]
+            return int(open_count), int(total_count)
+        finally:
+            conn.close()
+
+    assert open_bot_order_count() == (2, 2)
+
+    second = mm_bot.backfill_open_markets(db, bot_id)
+    assert second["requoted_market_ids"] == []
+    assert open_bot_order_count() == (2, 2)
+    assert get_book(db, resolved_mid)["bids"] == []
+    assert invariants.check(db) == []
+
+
+def test_startup_backfills_pre_existing_open_market(tmp_path) -> None:
+    db = _db(tmp_path)
+    mid = _market(db)
+    assert get_book(db, mid)["bids"] == []
+    app = create_app(_settings(db), mm_enabled=True)
+    with TestClient(app) as client:
+        def quoted():
+            book = client.get(f"/api/markets/{mid}/book").json()
+            if book["bids"] and book["asks"]:
+                return book
+            return None
+
+        book = _wait_until(quoted)
+        assert book, "startup backfill did not quote pre-existing open market"
+        assert all(
+            o["is_bot"] for lvl in book["bids"] + book["asks"] for o in lvl["orders"]
+        )
+    assert invariants.check(db) == []

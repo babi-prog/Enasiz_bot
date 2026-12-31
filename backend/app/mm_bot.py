@@ -9,7 +9,7 @@ import sqlite3
 
 from .db import run_tx
 from .errors import ApiError
-from .ledger import create_account
+from .ledger import create_account, post_entry
 from .markets import (
     TICK_MAX,
     TICK_MIN,
@@ -22,6 +22,10 @@ SPREAD_MU = 40
 QUOTE_QTY = 100
 EXPOSURE_CAP_MU = 100_000
 DEFAULT_MID_MU = 500
+# Two-sided quotes reserve 92,000 mu per market at the default mid. This one-time
+# grant covers more than 50 markets and leaves room for price moves and open positions.
+BOT_FUNDING_MU = 10_000_000
+BOT_FUNDING_REF = "mm_bot:funding:v1"
 
 
 def snap_tick(value: int) -> int:
@@ -40,6 +44,8 @@ def ensure_bot_account(db_path: str) -> int:
         else:
             account_id = int(row["id"])
         conn.execute("UPDATE accounts SET is_bot = 1 WHERE id = ?", (account_id,))
+        # Idempotent top-up: same ref/delta/kind is a no-op on every restart.
+        post_entry(conn, account_id, BOT_FUNDING_MU, "GRANT", BOT_FUNDING_REF)
         return account_id
 
     return run_tx(_do, db_path=db_path)
@@ -165,3 +171,36 @@ def mm_requote_tx(conn: sqlite3.Connection, bot_id: int, market_id: int) -> dict
         "exposure_mu": exposure_after,
         "errors": errors,
     }
+
+
+def _open_markets_missing_bot_quotes(
+    conn: sqlite3.Connection, bot_id: int
+) -> list[int]:
+    rows = conn.execute(
+        "SELECT m.id FROM markets m WHERE m.status = 'OPEN' AND ("
+        "NOT EXISTS (SELECT 1 FROM orders o WHERE o.market_id = m.id "
+        "AND o.account_id = ? AND o.status = 'OPEN' "
+        "AND ((o.action = 'BUY' AND o.outcome = 'YES') "
+        "OR (o.action = 'SELL' AND o.outcome = 'NO'))) "
+        "OR NOT EXISTS (SELECT 1 FROM orders o WHERE o.market_id = m.id "
+        "AND o.account_id = ? AND o.status = 'OPEN' "
+        "AND ((o.action = 'BUY' AND o.outcome = 'NO') "
+        "OR (o.action = 'SELL' AND o.outcome = 'YES')))"
+        ") ORDER BY m.id",
+        (bot_id, bot_id),
+    ).fetchall()
+    return [int(row[0]) for row in rows]
+
+
+def backfill_open_markets(db_path: str, bot_id: int) -> dict[str, object]:
+    """Quote OPEN markets that are missing a bot bid or ask; safe to rerun."""
+
+    def _do(conn: sqlite3.Connection) -> dict[str, object]:
+        requoted: list[int] = []
+        for market_id in _open_markets_missing_bot_quotes(conn, bot_id):
+            result = mm_requote_tx(conn, bot_id, market_id)
+            if result.get("quotes"):
+                requoted.append(market_id)
+        return {"requoted_market_ids": requoted}
+
+    return run_tx(_do, db_path=db_path)

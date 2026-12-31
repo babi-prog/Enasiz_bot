@@ -16,7 +16,7 @@ from . import db
 from .auth import register_auth_routes
 from .config import Settings, load_settings
 from .db import init_schema
-from .markets import init_markets_schema, list_open_market_ids
+from .markets import init_markets_schema
 from .matcher import Matcher
 from .routes_dashboard import register_dashboard_routes
 from .routes_markets import register_market_routes
@@ -59,8 +59,9 @@ def create_app(
                 )
             await matcher.start()
             if mm_enabled and await asyncio.to_thread(leader_guard.ensure_leader):
-                for market_id in await asyncio.to_thread(list_open_market_ids, cfg.db_path):
-                    matcher.schedule_requote(market_id)
+                await asyncio.to_thread(
+                    mm_bot.backfill_open_markets, cfg.db_path, matcher.mm_bot_id
+                )
 
             if cfg.demo_deposits_enabled:
                 # Imported lazily: core startup never touches app.demo when the flag is off.

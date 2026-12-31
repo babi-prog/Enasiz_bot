@@ -487,6 +487,56 @@ def test_postgres_mm_bot_quotes_requote_resolve(pg_schema: str) -> None:
     assert invariants.check() == []
 
 
+def test_postgres_mm_bot_quotes_markets_beyond_old_cap(pg_schema: str) -> None:
+    _init_all()
+    bot_id = mm_bot.ensure_bot_account(DESCRIPTOR)
+    mids = [_market(f"Cap PG market {i}?") for i in range(15)]
+    for mid in mids:
+        result = db.run_tx(
+            lambda conn, mid=mid: mm_bot.mm_requote_tx(conn, bot_id, mid)
+        )
+        assert len(result["quotes"]) == 2
+    for mid in mids:
+        book = get_book(DESCRIPTOR, mid)
+        assert book["bids"] and book["asks"]
+        assert all(
+            o["is_bot"] for lvl in book["bids"] + book["asks"] for o in lvl["orders"]
+        )
+    assert invariants.check() == []
+
+
+def test_postgres_mm_bot_backfill_empty_open_market_idempotent(
+    pg_schema: str,
+) -> None:
+    _init_all()
+    bot_id = mm_bot.ensure_bot_account(DESCRIPTOR)
+    assert mm_bot.ensure_bot_account(DESCRIPTOR) == bot_id
+    assert (
+        _one(
+            "SELECT COUNT(*) FROM ledger_entries WHERE ref = ?",
+            (mm_bot.BOT_FUNDING_REF,),
+        )
+        == (1,)
+    )
+    mid = _market("Backfill PG market?")
+    assert get_book(DESCRIPTOR, mid)["bids"] == []
+
+    first = mm_bot.backfill_open_markets(DESCRIPTOR, bot_id)
+    assert first["requoted_market_ids"] == [mid]
+    book = get_book(DESCRIPTOR, mid)
+    assert book["bids"] and book["asks"]
+    open_sql = "SELECT COUNT(*) FROM orders WHERE account_id = ? AND status = 'OPEN'"
+    total_sql = "SELECT COUNT(*) FROM orders WHERE account_id = ?"
+    assert _one(open_sql, (bot_id,)) == (2,)
+    assert _one(total_sql, (bot_id,)) == (2,)
+
+    second = mm_bot.backfill_open_markets(DESCRIPTOR, bot_id)
+    assert second["requoted_market_ids"] == []
+    assert _one(open_sql, (bot_id,)) == (2,)
+    assert _one(total_sql, (bot_id,)) == (2,)
+    assert invariants.check() == []
+
+
 # --------------------------------------------------------------------------- auth / markets HTTP
 
 
