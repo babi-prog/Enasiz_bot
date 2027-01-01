@@ -1,9 +1,11 @@
 import { useId } from 'react'
 import { Activity, CalendarDays, Sparkles } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
+import { isClosingSoon } from '../lib/closingSoon'
 import { formatHorizonLabel } from '../lib/horizon'
 import { cn, complementPrice, formatInt, priceToPercent } from '../lib/utils'
 import type { Lang, Market, Side } from '../types/market'
+import { ClosingSoonBadge } from './ClosingSoonBadge'
 import { ResolutionTrust } from './ResolutionTrust'
 import { TibebStrip } from './TibebStrip'
 
@@ -13,10 +15,19 @@ interface MarketCardProps {
   onForecast: (market: Market, side: Side) => void
   disabled?: boolean
   stale?: boolean
+  nowMs: number
 }
 
-export function MarketCard({ market, lang, onForecast, disabled, stale }: MarketCardProps) {
+export function MarketCard({
+  market,
+  lang,
+  onForecast,
+  disabled,
+  stale,
+  nowMs,
+}: MarketCardProps) {
   const t = dictionary[lang]
+  const closingSoon = isClosingSoon(market, nowMs)
   const rawId = useId()
   const headingId = `market-title-${rawId.replace(/:/g, '')}`
   const live = market.live
@@ -42,6 +53,7 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
       className={cn(
         'relative overflow-hidden rounded-card border border-line bg-card shadow-card active:border-line-strong active:bg-inset',
         market.featured && 'border-gold/60',
+        closingSoon && 'border-warning',
         !marketOpen && 'text-ink-2',
       )}
     >
@@ -56,6 +68,8 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
         )}
 
         <div className="relative flex flex-wrap items-center gap-1.5">
+          <ClosingSoonBadge market={market} lang={lang} nowMs={nowMs} />
+
           {market.category && (
             <span className="inline-flex min-h-7 items-center gap-1.5 rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />

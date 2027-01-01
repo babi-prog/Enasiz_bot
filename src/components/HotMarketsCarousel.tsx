@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
+import { isClosingSoon } from '../lib/closingSoon'
 import { marketHorizon } from '../lib/horizon'
 import {
   formatResolveDate,
@@ -10,6 +11,7 @@ import {
 } from '../lib/hot'
 import { cn } from '../lib/utils'
 import type { Lang, Market, Side } from '../types/market'
+import { ClosingSoonBadge } from './ClosingSoonBadge'
 import { ResolutionTrust } from './ResolutionTrust'
 
 const AUTO_ADVANCE_MS = 4_000
@@ -22,6 +24,7 @@ interface HotMarketsCarouselProps {
   onOpen: (market: Market) => void
   onForecast: (market: Market, side: Side) => void
   paused?: boolean
+  nowMs: number
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -51,6 +54,7 @@ export function HotMarketsCarousel({
   onOpen,
   onForecast,
   paused: externalPaused = false,
+  nowMs,
 }: HotMarketsCarouselProps) {
   const t = dictionary[lang]
   const reducedMotion = usePrefersReducedMotion()
@@ -179,6 +183,7 @@ export function HotMarketsCarousel({
             key={market.id}
             market={market}
             lang={lang}
+            nowMs={nowMs}
             cardRef={(element) => {
               cardRefs.current[index] = element
             }}
@@ -223,6 +228,7 @@ export function HotMarketsCarousel({
 interface HotMarketCardProps {
   market: Market
   lang: Lang
+  nowMs: number
   cardRef: (element: HTMLDivElement | null) => void
   onOpen: () => void
   onForecastSide: (side: Side) => void
@@ -233,6 +239,7 @@ interface HotMarketCardProps {
 function HotMarketCard({
   market,
   lang,
+  nowMs,
   cardRef,
   onOpen,
   onForecastSide,
@@ -240,6 +247,7 @@ function HotMarketCard({
   onPressEnd,
 }: HotMarketCardProps) {
   const t = dictionary[lang]
+  const closingSoon = isClosingSoon(market, nowMs)
   const yesPercent = marketYesPercent(market)
   const noPercent = yesPercent === null ? null : 100 - yesPercent
   const bucketLabel = marketHorizon(market) === 'short' ? t.shortTerm : t.longTerm
@@ -272,7 +280,10 @@ function HotMarketCard({
   return (
     <div
       ref={cardRef}
-      className="flex w-[82%] shrink-0 snap-start flex-col rounded-card border border-line bg-card p-4 text-left shadow-card transition-colors active:border-line-strong active:bg-inset"
+      className={cn(
+        'flex w-[82%] shrink-0 snap-start flex-col rounded-card border bg-card p-4 text-left shadow-card transition-colors active:border-line-strong active:bg-inset',
+        closingSoon ? 'border-warning' : 'border-line',
+      )}
     >
       <button
         type="button"
@@ -280,6 +291,7 @@ function HotMarketCard({
         className="flex w-full flex-col text-left"
       >
       <span className="flex flex-wrap items-center gap-1.5">
+        <ClosingSoonBadge market={market} lang={lang} nowMs={nowMs} />
         <span className="inline-flex min-h-6 items-center gap-1.5 rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
           {bucketLabel}

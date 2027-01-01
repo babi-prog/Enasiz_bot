@@ -22,6 +22,7 @@ import {
   selectDataMode,
 } from './lib/api'
 import { CATEGORY_OPTIONS } from './lib/categories'
+import { useMinuteNow } from './lib/closingSoon'
 import { marketHorizon, type HorizonFilter } from './lib/horizon'
 import { isOpenMarket, rankHotMarkets } from './lib/hot'
 import { WebApp } from './lib/telegram'
@@ -89,6 +90,7 @@ function App() {
   const live = useLiveSession(isLive, modeSelection.initData)
 
   const [lang, setLang] = useState<Lang>(detectInitialLang)
+  const nowMinute = useMinuteNow()
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [horizon, setHorizon] = useState<HorizonFilter>('all')
   const [view, setView] = useState<View>('markets')
@@ -431,6 +433,7 @@ function App() {
               lang={lang}
               onForecast={handleForecast}
               stale={live.stale}
+              nowMs={nowMinute}
             />
           ))}
         </div>
@@ -460,6 +463,7 @@ function App() {
             market={market}
             lang={lang}
             onForecast={handleForecast}
+            nowMs={nowMinute}
           />
         ))}
       </div>
@@ -766,6 +770,7 @@ function App() {
                     onOpen={handleOpenMarket}
                     onForecast={handleForecast}
                     paused={sheet !== null}
+                    nowMs={nowMinute}
                   />
                 </section>
               )}

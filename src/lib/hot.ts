@@ -1,5 +1,6 @@
 import type { DictKey } from '../locales/dictionary'
 import type { Lang, Market, Side } from '../types/market'
+import { isClosingSoon } from './closingSoon'
 import { parseResolveAt } from './horizon'
 import { isValidPriceMu, priceToPercent, RETURN_PER_SHARE_MU } from './utils'
 
@@ -34,23 +35,26 @@ function compareResolve(first: number | null, second: number | null): number {
   return first - second
 }
 
-// Exact hot ranking used by the carousel:
+// Exact hot ranking used by the carousel and Trending chip:
 // 1. Only open forecasts.
-// 2. Short bucket before long bucket.
-// 3. Short bucket: earliest valid resolve date first (missing last), then higher
+// 2. Closing-soon (resolves within 48 hours) first.
+// 3. Short bucket before long bucket.
+// 4. Short bucket: earliest valid resolve date first (missing last), then higher
 //    activity (volume_points if present, else live collateral_mu, else 0), then id.
-// 4. Long bucket: higher activity first, then earliest valid resolve date
+// 5. Long bucket: higher activity first, then earliest valid resolve date
 //    (missing last), then id.
-// 5. Take the first five.
+// 6. Take the first five.
 export function rankHotMarkets(markets: Market[], limit = HOT_MARKET_LIMIT): Market[] {
   const ranked = markets.filter(isOpenMarket).map((market) => ({
     market,
+    closingSoon: isClosingSoon(market),
     short: market.bucket === 'short',
     resolve: resolveTimestamp(market),
     activity: activityScore(market),
   }))
 
   ranked.sort((first, second) => {
+    if (first.closingSoon !== second.closingSoon) return first.closingSoon ? -1 : 1
     if (first.short !== second.short) return first.short ? -1 : 1
     if (first.short) {
       const byResolve = compareResolve(first.resolve, second.resolve)

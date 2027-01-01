@@ -170,6 +170,10 @@ const en = {
   trustRule:
     'An admin resolves YES, NO, or VOID based on the resolution source. If resolved VOID, each share returns half a point.',
   hotNoQuote: 'No quote yet',
+  closingSoon: 'Closing soon',
+  closingIn: 'Closes in {time}',
+  closingHoursMinutes: '{h}h {m}m',
+  closingMinutes: '{m}m',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -347,5 +351,9 @@ const am: Record<DictKey, string> = {
   trustRule:
     'አስተዳዳሪው በውጤት ምንጩ መሰረት አዎ፣ አይ ወይም ተሰርዟል ይወስናል። ተሰርዟል ከሆነ እያንዳንዱ ድርሻ ግማሽ ነጥብ ይመልሳል።',
   hotNoQuote: 'ገና ዋጋ የለም',
+  closingSoon: 'በቅርቡ ይዘጋል',
+  closingIn: 'በ{time} ውስጥ ይዘጋል',
+  closingHoursMinutes: '{h} ሰዓት {m} ደቂቃ',
+  closingMinutes: '{m} ደቂቃ',
 }
 export const dictionary = { en, am }
