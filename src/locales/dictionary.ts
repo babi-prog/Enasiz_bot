@@ -157,6 +157,15 @@ const en = {
   allForecasts: 'All forecasts',
   hotCarouselLabel: 'Hot today forecasts',
   hotSlideLabel: 'Hot forecast {n}',
+  howThisResolves: 'How this resolves',
+  trustResolutionSource: 'Resolution source',
+  trustFallbackSource: 'Fallback source',
+  trustResolveDate: 'Resolve date',
+  trustTimeframe: 'Timeframe',
+  trustNotSpecified: 'Not specified',
+  trustNoDate: 'Not set',
+  trustRule:
+    'An admin resolves YES, NO, or VOID based on the resolution source. If resolved VOID, each share returns half a point.',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -321,5 +330,14 @@ const am: Record<DictKey, string> = {
   allForecasts: 'ሁሉም ትንበያዎች',
   hotCarouselLabel: 'የዛሬ ትኩስ ትንበያዎች',
   hotSlideLabel: 'ትኩስ ትንበያ {n}',
+  howThisResolves: 'ውጤቱ እንዴት ይታወቃል',
+  trustResolutionSource: 'የውጤት ምንጭ',
+  trustFallbackSource: 'አማራጭ ምንጭ',
+  trustResolveDate: 'የውጤት ቀን',
+  trustTimeframe: 'የጊዜ ሂደት',
+  trustNotSpecified: 'አልተገለጸም',
+  trustNoDate: 'አልተቀመጠም',
+  trustRule:
+    'አስተዳዳሪው በውጤት ምንጩ መሰረት አዎ፣ አይ ወይም ተሰርዟል ይወስናል። ተሰርዟል ከሆነ እያንዳንዱ ድርሻ ግማሽ ነጥብ ይመልሳል።',
 }
 export const dictionary = { en, am }

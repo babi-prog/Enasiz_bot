@@ -19,6 +19,7 @@ import {
   quoteForecast,
 } from '../lib/utils'
 import type { Lang, Market, Quote, Side } from '../types/market'
+import { ResolutionTrust } from './ResolutionTrust'
 
 interface OrderSheetProps {
   market: Market | null
@@ -524,6 +525,10 @@ function OrderSheetContent({
                 </dd>
               </div>
             </dl>
+          </div>
+
+          <div className="mt-4">
+            <ResolutionTrust market={market} lang={lang} defaultOpen />
           </div>
 
           <p className="mt-3.5 flex items-start gap-2 rounded-card border border-dashed border-line-strong px-3 py-3 text-[11px] leading-relaxed text-ink-2">

@@ -4,6 +4,7 @@ import { dictionary } from '../locales/dictionary'
 import { formatHorizonLabel } from '../lib/horizon'
 import { cn, complementPrice, formatInt, priceToPercent } from '../lib/utils'
 import type { Lang, Market, Side } from '../types/market'
+import { ResolutionTrust } from './ResolutionTrust'
 import { TibebStrip } from './TibebStrip'
 
 interface MarketCardProps {
@@ -206,6 +207,10 @@ export function MarketCard({ market, lang, onForecast, disabled, stale }: Market
               {tradeNoPrice !== null ? `${formatInt(tradeNoPrice)} mu` : '—'}
             </span>
           </button>
+        </div>
+
+        <div className="relative mt-3.5">
+          <ResolutionTrust market={market} lang={lang} />
         </div>
       </div>
     </article>

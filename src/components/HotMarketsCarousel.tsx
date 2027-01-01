@@ -5,6 +5,7 @@ import { marketHorizon } from '../lib/horizon'
 import { formatResolveDate, marketYesPercent } from '../lib/hot'
 import { cn } from '../lib/utils'
 import type { Lang, Market } from '../types/market'
+import { ResolutionTrust } from './ResolutionTrust'
 
 const AUTO_ADVANCE_MS = 4_000
 const TOUCH_RESUME_MS = 2_500
@@ -41,7 +42,7 @@ export function HotMarketsCarousel({ markets, lang, onOpen }: HotMarketsCarousel
   const t = dictionary[lang]
   const reducedMotion = usePrefersReducedMotion()
   const trackRef = useRef<HTMLDivElement>(null)
-  const cardRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const cardRefs = useRef<Array<HTMLDivElement | null>>([])
   const activeRef = useRef(0)
   const touchTimerRef = useRef<number | null>(null)
   const [active, setActive] = useState(0)
@@ -201,7 +202,7 @@ export function HotMarketsCarousel({ markets, lang, onOpen }: HotMarketsCarousel
 interface HotMarketCardProps {
   market: Market
   lang: Lang
-  cardRef: (element: HTMLButtonElement | null) => void
+  cardRef: (element: HTMLDivElement | null) => void
   onOpen: () => void
 }
 
@@ -213,12 +214,15 @@ function HotMarketCard({ market, lang, cardRef, onOpen }: HotMarketCardProps) {
   const resolveLabel = formatResolveDate(market, lang, t)
 
   return (
-    <button
+    <div
       ref={cardRef}
-      type="button"
-      onClick={onOpen}
       className="flex w-[82%] shrink-0 snap-start flex-col rounded-card border border-line bg-card p-4 text-left shadow-card transition-colors active:border-line-strong active:bg-inset"
     >
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full flex-col text-left"
+      >
       <span className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex min-h-6 items-center gap-1.5 rounded-chip border border-gold/40 bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-gold">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-gold" />
@@ -293,6 +297,11 @@ function HotMarketCard({ market, lang, cardRef, onOpen }: HotMarketCardProps) {
           </>
         )}
       </span>
-    </button>
+      </button>
+
+      <div className="mt-3">
+        <ResolutionTrust market={market} lang={lang} />
+      </div>
+    </div>
   )
 }
