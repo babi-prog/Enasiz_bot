@@ -17,6 +17,37 @@ COLLATERAL_PER_PAIR = 1000
 VOID_PAYOUT_PER_SHARE = 500
 SHORT_HORIZON_DAYS = 14
 HORIZON_BUCKETS = ("short", "long")
+CATEGORIES = ("tech", "sports", "weather", "culture", "exams", "community")
+
+# Existing deployed demo markets, matched case-insensitively by question substring.
+# Category backfill only fills NULL values, never overwrites an explicit category.
+CATEGORY_RULES: tuple[tuple[str, str], ...] = (
+    ("addis ababa get rain", "weather"),
+    ("rain in addis ababa on 3 january", "weather"),
+    ("boston marathon", "sports"),
+    ("grade 12 national exam", "exams"),
+    ("land on the moon", "tech"),
+    ("demo test", "tech"),
+    ("demo group reach 10 forecasters", "community"),
+    ("50 total forecasts", "community"),
+    ("market 1 yes price", "tech"),
+    ("reach 100 forecasters", "community"),
+    ("addis night theme", "culture"),
+    ("user-created markets", "tech"),
+    ("colleague reply this week", "community"),
+    ("opencode quota", "tech"),
+    ("forecast every day this week", "community"),
+    ("run out of points this week", "community"),
+    ("new market be created every day", "tech"),
+    ("first notification this week", "tech"),
+    ("zero downtime days this week", "tech"),
+    ("20 markets be open at once", "tech"),
+    ("group calibration score", "community"),
+    ("5 markets resolve in january", "community"),
+    ("trademark application", "culture"),
+    ("pricing discussion", "culture"),
+    ("first void resolution", "tech"),
+)
 
 # Existing deployed demo markets, matched case-insensitively by question substring.
 # Only markets with resolve_at IS NULL are ever touched; market 5 (resolved demo test)
@@ -84,6 +115,31 @@ def normalize_resolve_at(value: object, *, now: datetime | None = None) -> str |
     return parsed.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def normalize_category(value: object) -> str | None:
+    """Validate optional category against the shared vocabulary."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ApiError(422, "category must be a string")
+    category = value.strip().lower()
+    if not category:
+        return None
+    if category not in CATEGORIES:
+        raise ApiError(422, f"category must be one of: {', '.join(CATEGORIES)}")
+    return category
+
+
+def infer_category(question: object) -> str | None:
+    """Best-effort category from question keywords for known/seed-style markets."""
+    if not isinstance(question, str):
+        return None
+    lowered = question.lower()
+    for needle, category in CATEGORY_RULES:
+        if needle in lowered:
+            return category
+    return None
+
+
 def market_bucket(resolve_at: object, *, now: datetime | None = None) -> str:
     """Derive short/long from resolve_at at read time; NULL defaults to long."""
     parsed = _parse_utc_timestamp(resolve_at)
@@ -113,6 +169,7 @@ def market_to_dict(row: DbRow, *, now: datetime | None = None) -> dict[str, obje
         "resolved_at": row["resolved_at"],
         "resolve_at": resolve_at,
         "bucket": market_bucket(resolve_at, now=now),
+        "category": row["category"],
     }
 
 
@@ -139,6 +196,7 @@ def create_market_tx(
     resolution_source: str,
     fallback_source: str,
     resolve_at: str | None = None,
+    category: object = None,
 ) -> dict[str, object]:
     for name, value in (
         ("question", question),
@@ -148,14 +206,16 @@ def create_market_tx(
         if not isinstance(value, str) or not value.strip():
             raise ApiError(422, f"{name} must be a non-empty string")
     normalized_resolve_at = normalize_resolve_at(resolve_at)
+    normalized_category = normalize_category(category)
     row = conn.execute(
-        "INSERT INTO markets(question, resolution_source, fallback_source, resolve_at) "
-        "VALUES (?, ?, ?, ?) RETURNING *",
+        "INSERT INTO markets(question, resolution_source, fallback_source, resolve_at, category) "
+        "VALUES (?, ?, ?, ?, ?) RETURNING *",
         (
             question.strip(),
             resolution_source.strip(),
             fallback_source.strip(),
             normalized_resolve_at,
+            normalized_category,
         ),
     ).fetchone()
     return market_to_dict(row)
@@ -167,10 +227,11 @@ def create_market(
     resolution_source: str,
     fallback_source: str,
     resolve_at: str | None = None,
+    category: object = None,
 ) -> dict[str, object]:
     return run_tx(
         lambda conn: create_market_tx(
-            conn, question, resolution_source, fallback_source, resolve_at
+            conn, question, resolution_source, fallback_source, resolve_at, category
         ),
         db_path=db_path,
     )
@@ -221,6 +282,28 @@ def backfill_resolve_at(db_path: str | None = None) -> int:
                     )
                     updated += 1
                     break
+        return updated
+
+    return run_tx(_do, db_path=db_path)
+
+
+def backfill_categories(db_path: str | None = None) -> int:
+    """Idempotently infer categories for known demo markets where category is NULL."""
+
+    def _do(conn: DbConnection) -> int:
+        rows = conn.execute(
+            "SELECT id, question FROM markets WHERE category IS NULL ORDER BY id"
+        ).fetchall()
+        updated = 0
+        for row in rows:
+            category = infer_category(row["question"])
+            if category is None:
+                continue
+            conn.execute(
+                "UPDATE markets SET category = ? WHERE id = ? AND category IS NULL",
+                (category, row["id"]),
+            )
+            updated += 1
         return updated
 
     return run_tx(_do, db_path=db_path)

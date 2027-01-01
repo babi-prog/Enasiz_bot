@@ -16,7 +16,7 @@ from . import db
 from .auth import register_auth_routes
 from .config import Settings, load_settings
 from .db import init_schema
-from .markets import backfill_resolve_at, init_markets_schema
+from .markets import backfill_categories, backfill_resolve_at, init_markets_schema
 from .matcher import Matcher
 from .routes_dashboard import register_dashboard_routes
 from .routes_markets import register_market_routes
@@ -49,6 +49,7 @@ def create_app(
             await asyncio.to_thread(init_schema, cfg.db_path)
             await asyncio.to_thread(init_markets_schema, cfg.db_path)
             await asyncio.to_thread(backfill_resolve_at, cfg.db_path)
+            await asyncio.to_thread(backfill_categories, cfg.db_path)
 
             matcher = Matcher(
                 cfg.db_path,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Info, Lightbulb, Sparkles } from 'lucide-react'
+import { Check, Flame, Info, Lightbulb, Sparkles } from 'lucide-react'
 import { AdminPanel } from './components/AdminPanel'
 import { Dashboard } from './components/Dashboard'
 import { Header } from './components/Header'
@@ -21,6 +21,7 @@ import {
   placeOrderWithRetry,
   selectDataMode,
 } from './lib/api'
+import { CATEGORY_OPTIONS } from './lib/categories'
 import { marketHorizon, type HorizonFilter } from './lib/horizon'
 import { isOpenMarket, rankHotMarkets } from './lib/hot'
 import { WebApp } from './lib/telegram'
@@ -39,7 +40,7 @@ import type {
   Side,
 } from './types/market'
 
-type CategoryFilter = 'all' | Category
+type CategoryFilter = 'all' | 'trending' | Category
 type View = 'markets' | 'portfolio' | 'dashboard'
 type Toast = { id: number; key: DictKey }
 interface PendingLiveOrder {
@@ -48,7 +49,6 @@ interface PendingLiveOrder {
   payload: ApiPlaceOrderRequest
 }
 
-const CATEGORY_FILTERS: CategoryFilter[] = ['all', 'tech', 'sports', 'weather', 'culture', 'exams']
 const HORIZON_FILTERS: HorizonFilter[] = ['all', 'short', 'long']
 const HORIZON_FILTER_KEYS: Record<HorizonFilter, DictKey> = {
   all: 'all',
@@ -362,24 +362,31 @@ function App() {
   }
 
   const frameMarkets = isLive ? (live.data?.markets ?? []) : isMock ? (mockMarkets ?? []) : []
+  const presentCategories = CATEGORY_OPTIONS.filter((option) =>
+    frameMarkets.some((market) => market.category === option),
+  )
+  const categoryMarkets =
+    category === 'trending'
+      ? rankHotMarkets(frameMarkets, frameMarkets.length)
+      : category === 'all'
+        ? frameMarkets
+        : frameMarkets.filter((market) => market.category === category)
   const horizonCounts: Record<HorizonFilter, number> = {
-    all: frameMarkets.length,
+    all: categoryMarkets.length,
     short: 0,
     long: 0,
   }
-  for (const market of frameMarkets) {
+  for (const market of categoryMarkets) {
     horizonCounts[marketHorizon(market)] += 1
   }
-  const horizonMarkets =
+  const filteredMarkets =
     horizon === 'all'
-      ? frameMarkets
-      : frameMarkets.filter((market) => marketHorizon(market) === horizon)
-  const filteredMarkets = isMock
-    ? horizonMarkets.filter((market) => category === 'all' || market.category === category)
-    : horizonMarkets
-  const orderedMarkets = isMock
-    ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
-    : filteredMarkets
+      ? categoryMarkets
+      : categoryMarkets.filter((market) => marketHorizon(market) === horizon)
+  const orderedMarkets =
+    isMock && category !== 'trending'
+      ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
+      : filteredMarkets
   const hotMarkets = rankHotMarkets(frameMarkets)
   const openMarketCount = frameMarkets.filter(isOpenMarket).length
   const heroOpenForecasts = isLive
@@ -682,6 +689,61 @@ function App() {
 
           {view === 'markets' ? (
             <>
+              <div
+                role="group"
+                aria-label={t.categoryRailLabel}
+                className="sticky top-0 z-20 -mx-4 border-b border-line bg-night px-4 py-2.5"
+              >
+                <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <button
+                    type="button"
+                    aria-pressed={category === 'trending'}
+                    onClick={() => handleCategoryChange('trending')}
+                    className={cn(
+                      'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
+                      category === 'trending'
+                        ? 'border-gold bg-gold text-on-gold shadow-glow-gold'
+                        : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
+                    )}
+                  >
+                    <Flame aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.2} />
+                    {t.trending}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={category === 'all'}
+                    onClick={() => handleCategoryChange('all')}
+                    className={cn(
+                      'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
+                      category === 'all'
+                        ? 'border-gold bg-gold text-on-gold shadow-glow-gold'
+                        : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
+                    )}
+                  >
+                    {t.all}
+                  </button>
+                  {presentCategories.map((option) => {
+                    const active = category === option
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleCategoryChange(option)}
+                        className={cn(
+                          'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
+                          active
+                            ? 'border-gold bg-gold text-on-gold shadow-glow-gold'
+                            : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
+                        )}
+                      >
+                        {t[option]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
               {hotMarkets.length > 0 && (
                 <section aria-labelledby="hot-today-heading" className="mt-4">
                   <div className="flex items-center gap-2">
@@ -769,35 +831,6 @@ function App() {
                     {t.suggestEntry}
                   </span>
                 </button>
-              )}
-
-              {isMock && (
-                <div
-                  role="group"
-                  aria-label={t.markets}
-                  className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                >
-                  {CATEGORY_FILTERS.map((filter) => {
-                    const label = filter === 'all' ? t.all : t[filter]
-                    const active = category === filter
-                    return (
-                      <button
-                        key={filter}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => handleCategoryChange(filter)}
-                        className={cn(
-                          'inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-chip border px-4 font-display text-[13px] font-bold transition-all duration-150 active:scale-[0.98]',
-                          active
-                            ? 'border-gold bg-pressed text-gold'
-                            : 'border-line bg-card text-ink-3 hover:border-line-strong hover:text-ink',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
               )}
 
                 {marketsContent}

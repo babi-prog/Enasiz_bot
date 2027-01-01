@@ -109,6 +109,7 @@ def approve_suggestion(
     resolution_source: object = None,
     fallback_source: object = None,
     resolve_at: Any = _UNSET,
+    category: Any = _UNSET,
 ) -> dict[str, object]:
     def _do(conn: DbConnection) -> dict[str, object]:
         row = conn.execute(
@@ -138,12 +139,18 @@ def approve_suggestion(
         effective_resolve_at = (
             row["resolve_at"] if resolve_at is _UNSET else resolve_at
         )
+        effective_category = (
+            markets.infer_category(effective_question)
+            if category is _UNSET
+            else category
+        )
         market = markets.create_market_tx(
             conn,
             effective_question,
             effective_source,
             effective_fallback,
             effective_resolve_at,
+            effective_category,
         )
         updated = conn.execute(
             "UPDATE suggestions SET status = 'APPROVED', market_id = ?, decided_at = ? "

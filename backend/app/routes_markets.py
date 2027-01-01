@@ -22,6 +22,7 @@ class MarketCreateRequest(BaseModel):
     resolution_source: StrictStr
     fallback_source: StrictStr
     resolve_at: StrictStr | None = None
+    category: StrictStr | None = None
 
 
 class ResolveRequest(BaseModel):
@@ -62,6 +63,7 @@ class SuggestionApproveRequest(BaseModel):
     resolution_source: StrictStr | None = None
     fallback_source: StrictStr | None = None
     resolve_at: StrictStr | None = None
+    category: StrictStr | None = None
 
 
 def _require_admin(request: Request, provided: str | None) -> None:
@@ -115,6 +117,7 @@ def register_market_routes(app: FastAPI) -> None:
                 body.resolution_source,
                 body.fallback_source,
                 body.resolve_at,
+                body.category,
             )
         except ApiError as exc:
             raise _to_http(exc) from exc
@@ -183,6 +186,8 @@ def register_market_routes(app: FastAPI) -> None:
         }
         if "resolve_at" in body.model_fields_set:
             overrides["resolve_at"] = body.resolve_at
+        if "category" in body.model_fields_set:
+            overrides["category"] = body.category
         try:
             result = await asyncio.to_thread(
                 suggestions.approve_suggestion,

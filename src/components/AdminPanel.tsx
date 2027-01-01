@@ -13,8 +13,9 @@ import {
   verifyAdminKey,
   type AdminResolution,
 } from '../lib/api'
+import { CATEGORY_OPTIONS, inferCategory } from '../lib/categories'
 import { cn, haptic } from '../lib/utils'
-import type { ApiMarket, ApiSuggestion, Lang } from '../types/market'
+import type { ApiMarket, ApiSuggestion, Category, Lang } from '../types/market'
 
 interface AdminPanelProps {
   lang: Lang
@@ -33,6 +34,7 @@ interface ApproveDraft {
   resolutionSource: string
   fallbackSource: string
   resolveDate: string
+  category: Category | ''
 }
 
 const FIELD_CLASS =
@@ -75,6 +77,7 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
   const [resolutionSource, setResolutionSource] = useState('')
   const [fallbackSource, setFallbackSource] = useState('')
   const [resolveDate, setResolveDate] = useState('')
+  const [category, setCategory] = useState<Category | ''>('')
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [createSuccess, setCreateSuccess] = useState(false)
@@ -205,11 +208,13 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
         resolution_source: nextResolution,
         fallback_source: nextFallback,
         resolve_at: resolveDate ? `${resolveDate}T23:59:59Z` : null,
+        category: category || null,
       })
       setQuestion('')
       setResolutionSource('')
       setFallbackSource('')
       setResolveDate('')
+      setCategory('')
       setCreateSuccess(true)
       haptic('success')
       await loadMarkets()
@@ -251,6 +256,7 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
       resolutionSource: suggestion.resolution_source_hint ?? '',
       fallbackSource: '',
       resolveDate: suggestion.resolve_at ? suggestion.resolve_at.slice(0, 10) : '',
+      category: inferCategory(suggestion.question) ?? '',
     })
   }
 
@@ -294,6 +300,7 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
         resolution_source: nextSource,
         ...(nextFallback ? { fallback_source: nextFallback } : {}),
         resolve_at: resolveAt,
+        category: approveDraft.category || null,
       })
       setApproveDraft(null)
       setApproveError(null)
@@ -542,6 +549,31 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
                       className={cn('mt-1.5 resize-y py-2.5', FIELD_CLASS)}
                     />
                     <label
+                      htmlFor={`approve-category-${rawId}`}
+                      className={cn('mt-3 block', LABEL_CLASS)}
+                    >
+                      {t.adminCategory}
+                    </label>
+                    <select
+                      id={`approve-category-${rawId}`}
+                      value={approveDraft.category}
+                      onChange={(event) => {
+                        setApproveDraft({
+                          ...approveDraft,
+                          category: event.target.value as Category | '',
+                        })
+                        setApproveError(null)
+                      }}
+                      className={cn('mt-1.5', FIELD_CLASS)}
+                    >
+                      <option value="">{t.adminCategoryNone}</option>
+                      {CATEGORY_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {t[option]}
+                        </option>
+                      ))}
+                    </select>
+                    <label
                       htmlFor={`approve-rs-${rawId}`}
                       className={cn('mt-3 block', LABEL_CLASS)}
                     >
@@ -703,6 +735,25 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
                   }}
                   className={cn('mt-1.5 resize-y py-2.5', FIELD_CLASS)}
                 />
+                <label htmlFor={`admin-category-${rawId}`} className={cn('mt-3 block', LABEL_CLASS)}>
+                  {t.adminCategory}
+                </label>
+                <select
+                  id={`admin-category-${rawId}`}
+                  value={category}
+                  onChange={(event) => {
+                    setCategory(event.target.value as Category | '')
+                    setCreateSuccess(false)
+                  }}
+                  className={cn('mt-1.5', FIELD_CLASS)}
+                >
+                  <option value="">{t.adminCategoryNone}</option>
+                  {CATEGORY_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {t[option]}
+                    </option>
+                  ))}
+                </select>
                 <label htmlFor={`admin-rs-${rawId}`} className={cn('mt-3 block', LABEL_CLASS)}>
                   {t.adminResolutionSource}
                 </label>

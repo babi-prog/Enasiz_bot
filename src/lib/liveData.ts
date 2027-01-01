@@ -28,6 +28,7 @@ export function mapLiveMarket(api: ApiMarket, book: ApiBook, fetchedAtMs: number
   const buyNo = bestBid !== null ? 1000 - bestBid : null
   return {
     id: String(api.id),
+    category: api.category ?? undefined,
     question: { en: api.question, am: api.question },
     source: api.resolution_source,
     resolve_at: api.resolve_at,

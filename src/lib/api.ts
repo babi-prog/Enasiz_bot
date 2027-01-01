@@ -15,6 +15,7 @@ import type {
   ApiSuggestionApproveRequest,
   ApiSuggestionApproveResponse,
   ApiSuggestionCreateRequest,
+  Category,
 } from '../types/market'
 
 function normalizeApiBase(raw: string): string {
@@ -418,6 +419,7 @@ export interface ApiAdminCreateMarketRequest {
   resolution_source: string
   fallback_source: string
   resolve_at: string | null
+  category?: Category | null
 }
 
 // Admin key is supplied per call from in-memory component state only.

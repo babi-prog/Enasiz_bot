@@ -1,5 +1,5 @@
 export type Lang = 'en' | 'am'
-export type Category = 'tech' | 'sports' | 'weather' | 'culture' | 'exams'
+export type Category = 'tech' | 'sports' | 'weather' | 'culture' | 'exams' | 'community'
 export type Side = 'yes' | 'no'
 export type HorizonBucket = 'short' | 'long'
 export type Localized = Record<Lang, string>
@@ -47,6 +47,7 @@ export interface ApiMarket {
   resolved_at: string | null
   resolve_at: string | null
   bucket: HorizonBucket
+  category: Category | null
 }
 export interface ApiBookOrder {
   order_id: number
@@ -286,6 +287,7 @@ export interface ApiSuggestionApproveRequest {
   resolution_source?: string
   fallback_source?: string
   resolve_at?: string | null
+  category?: Category | null
 }
 export interface ApiSuggestionApproveResponse {
   suggestion: ApiSuggestion
