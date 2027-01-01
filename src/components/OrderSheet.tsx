@@ -8,6 +8,8 @@ import {
 } from 'react'
 import { Check, Info, X } from 'lucide-react'
 import { WebApp } from '../lib/telegram'
+import { useMinuteNow } from '../lib/closingSoon'
+import { useMarketHistory } from '../lib/useMarketHistory'
 import { dictionary } from '../locales/dictionary'
 import {
   cn,
@@ -18,7 +20,8 @@ import {
   MU_PER_POINT,
   quoteForecast,
 } from '../lib/utils'
-import type { Lang, Market, Quote, Side } from '../types/market'
+import type { HistoryRange, Lang, Market, Quote, Side } from '../types/market'
+import { ProbabilityChart } from './ProbabilityChart'
 import { ResolutionTrust } from './ResolutionTrust'
 
 interface OrderSheetProps {
@@ -85,6 +88,9 @@ function OrderSheetContent({
   const [points, setPoints] = useState(initialPoints)
   const [dragOffset, setDragOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
+  const [historyRange, setHistoryRange] = useState<HistoryRange>('1d')
+  const nowMs = useMinuteNow()
+  const marketHistory = useMarketHistory(market.live?.numeric_id ?? null, historyRange)
 
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -378,6 +384,18 @@ function OrderSheetContent({
               {t.stale}
             </p>
           )}
+
+          <div className="mt-4">
+            <ProbabilityChart
+              points={marketHistory.points}
+              loading={marketHistory.loading}
+              error={marketHistory.error}
+              lang={lang}
+              range={historyRange}
+              onRangeChange={setHistoryRange}
+              nowMs={nowMs}
+            />
+          </div>
 
           <div className="mt-5">
             <div className="text-[12px] font-bold text-ink-2">{t.yourForecast}</div>

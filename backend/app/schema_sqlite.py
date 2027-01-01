@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .sql_tables import FILLS_TABLE
+
 SCHEMA_VERSION = 1
 
 CORE_STATEMENTS: tuple[str, ...] = (
@@ -154,6 +156,8 @@ MARKET_STATEMENTS: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_orders_account_market ON orders(account_id, market_id)",
     "CREATE INDEX IF NOT EXISTS idx_trades_maker_order_id ON trades(maker_order_id, id)",
     "CREATE INDEX IF NOT EXISTS idx_trades_taker_order_id ON trades(taker_order_id, id)",
+    f"CREATE INDEX IF NOT EXISTS idx_market_fills_time "
+    f"ON {FILLS_TABLE}(market_id, created_at, id)",
     "CREATE INDEX IF NOT EXISTS idx_markets_status_resolved_at_id "
     "ON markets(status, resolved_at, id)",
     "CREATE INDEX IF NOT EXISTS idx_markets_status_id ON markets(status, id)",

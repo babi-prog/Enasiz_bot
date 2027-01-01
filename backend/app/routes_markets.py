@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
-from . import markets, seed, suggestions
+from . import history, markets, seed, suggestions
 from .auth import current_account_id, require_same_account
 from .errors import ApiError, QueueFullError
 
@@ -227,6 +227,25 @@ def register_market_routes(app: FastAPI) -> None:
         except ApiError as exc:
             raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=result)
+
+    @router.get("/markets/{market_id}/history")
+    async def get_market_history(
+        market_id: int,
+        request: Request,
+        range_name: str = Query(default="1d", alias="range"),
+    ) -> JSONResponse:
+        cfg = request.app.state.settings
+        try:
+            result = await asyncio.to_thread(
+                history.get_market_history, cfg.db_path, market_id, range_name
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(
+            status_code=200,
+            content=result,
+            headers={"Cache-Control": "public, max-age=5"},
+        )
 
     @router.get("/markets/{market_id}")
     async def get_market(market_id: int, request: Request) -> JSONResponse:

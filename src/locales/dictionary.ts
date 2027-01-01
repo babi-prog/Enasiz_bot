@@ -181,6 +181,16 @@ const en = {
   searchNoResultsTitle: 'No matching forecasts',
   searchNoResultsBody:
     'No open question matches “{query}”. You can suggest a forecast for review.',
+  probabilityTitle: 'YES probability over time',
+  probabilityEmpty: 'No forecasts yet',
+  probabilityLoading: 'Loading probability history…',
+  probabilityError: 'Could not load probability history',
+  probabilityRangeLabel: 'History timeframe',
+  range1d: '1D',
+  range1w: '1W',
+  rangeAll: 'ALL',
+  chartNow: 'Now',
+  sparklineLabel: '24h YES probability trend',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -369,5 +379,15 @@ const am: Record<DictKey, string> = {
   searchNoResultsTitle: 'ተዛማጅ ትንበያ አልተገኘም',
   searchNoResultsBody:
     'ከ“{query}” ጋር የሚዛመድ ክፍት ጥያቄ የለም። ለግምገማ ትንበያ ማቅረብ ይችላሉ።',
+  probabilityTitle: 'የ«አዎ» ዕድል በጊዜ ሂደት',
+  probabilityEmpty: 'እስካሁን ትንበያ የለም',
+  probabilityLoading: 'የዕድል ታሪክ በመጫን ላይ…',
+  probabilityError: 'የዕድል ታሪክ ማምጣት አልተቻለም',
+  probabilityRangeLabel: 'የታሪክ ጊዜ',
+  range1d: '1 ቀን',
+  range1w: '1 ሳምንት',
+  rangeAll: 'ሁሉም',
+  chartNow: 'አሁን',
+  sparklineLabel: 'የ24 ሰዓት የ«አዎ» ዕድል አዝማሚያ',
 }
 export const dictionary = { en, am }

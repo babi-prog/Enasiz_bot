@@ -4,15 +4,17 @@ import { dictionary } from '../locales/dictionary'
 import { isClosingSoon } from '../lib/closingSoon'
 import { formatHorizonLabel } from '../lib/horizon'
 import { cn, complementPrice, formatInt, priceToPercent } from '../lib/utils'
-import type { Lang, Market, Side } from '../types/market'
+import type { HistoryPoint, Lang, Market, Side } from '../types/market'
 import { ClosingSoonBadge } from './ClosingSoonBadge'
 import { ResolutionTrust } from './ResolutionTrust'
+import { Sparkline } from './Sparkline'
 import { TibebStrip } from './TibebStrip'
 
 interface MarketCardProps {
   market: Market
   lang: Lang
   onForecast: (market: Market, side: Side) => void
+  history?: HistoryPoint[]
   disabled?: boolean
   stale?: boolean
   nowMs: number
@@ -22,6 +24,7 @@ export function MarketCard({
   market,
   lang,
   onForecast,
+  history,
   disabled,
   stale,
   nowMs,
@@ -125,11 +128,14 @@ export function MarketCard({
             </div>
           ) : (
             <>
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-[27px] font-bold leading-none text-yes tabular-nums">
-                  {yesPercent}%
-                </span>
-                <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
+              <div className="flex items-end justify-between gap-3">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-display text-[27px] font-bold leading-none text-yes tabular-nums">
+                    {yesPercent}%
+                  </span>
+                  <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
+                </div>
+                <Sparkline points={history} label={t.sparklineLabel} />
               </div>
 
               <div

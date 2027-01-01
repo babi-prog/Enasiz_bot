@@ -7,6 +7,7 @@ import type {
   ApiHistoryPage,
   ApiLedgerPage,
   ApiMarket,
+  ApiMarketHistory,
   ApiPlaceOrderRequest,
   ApiPlaceOrderResponse,
   ApiPortfolio,
@@ -16,6 +17,7 @@ import type {
   ApiSuggestionApproveResponse,
   ApiSuggestionCreateRequest,
   Category,
+  HistoryRange,
 } from '../types/market'
 
 function normalizeApiBase(raw: string): string {
@@ -303,6 +305,17 @@ export function fetchMarkets(): Promise<ApiMarket[]> {
 
 export function fetchMarketBook(marketId: number): Promise<ApiBook> {
   return apiFetch<ApiBook>(`/markets/${marketId}/book`, { method: 'GET' }, false)
+}
+
+export function fetchMarketHistory(
+  marketId: number,
+  range: HistoryRange,
+): Promise<ApiMarketHistory> {
+  return apiFetch<ApiMarketHistory>(
+    `/markets/${marketId}/history?range=${range}`,
+    { method: 'GET' },
+    false,
+  )
 }
 
 export function fetchPortfolio(): Promise<ApiPortfolio> {

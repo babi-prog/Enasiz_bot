@@ -10,9 +10,10 @@ import {
   marketYesPercent,
 } from '../lib/hot'
 import { cn } from '../lib/utils'
-import type { Lang, Market, Side } from '../types/market'
+import type { HistoryPoint, Lang, Market, Side } from '../types/market'
 import { ClosingSoonBadge } from './ClosingSoonBadge'
 import { ResolutionTrust } from './ResolutionTrust'
+import { Sparkline } from './Sparkline'
 
 const AUTO_ADVANCE_MS = 4_000
 const TOUCH_RESUME_MS = 2_500
@@ -20,6 +21,7 @@ const TRACK_PADDING_PX = 16
 
 interface HotMarketsCarouselProps {
   markets: Market[]
+  histories?: Record<number, HistoryPoint[]>
   lang: Lang
   onOpen: (market: Market) => void
   onForecast: (market: Market, side: Side) => void
@@ -50,6 +52,7 @@ function usePrefersReducedMotion(): boolean {
 
 export function HotMarketsCarousel({
   markets,
+  histories,
   lang,
   onOpen,
   onForecast,
@@ -182,6 +185,9 @@ export function HotMarketsCarousel({
           <HotMarketCard
             key={market.id}
             market={market}
+            history={
+              market.live ? histories?.[market.live.numeric_id] : undefined
+            }
             lang={lang}
             nowMs={nowMs}
             cardRef={(element) => {
@@ -227,6 +233,7 @@ export function HotMarketsCarousel({
 
 interface HotMarketCardProps {
   market: Market
+  history?: HistoryPoint[]
   lang: Lang
   nowMs: number
   cardRef: (element: HTMLDivElement | null) => void
@@ -238,6 +245,7 @@ interface HotMarketCardProps {
 
 function HotMarketCard({
   market,
+  history,
   lang,
   nowMs,
   cardRef,
@@ -316,11 +324,14 @@ function HotMarketCard({
           </span>
         ) : (
           <>
-            <span className="flex items-baseline gap-1.5">
-              <span className="font-display text-[24px] font-bold leading-none text-yes tabular-nums">
-                {yesPercent}%
+            <span className="flex items-end justify-between gap-3">
+              <span className="flex items-baseline gap-1.5">
+                <span className="font-display text-[24px] font-bold leading-none text-yes tabular-nums">
+                  {yesPercent}%
+                </span>
+                <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
               </span>
-              <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
+              <Sparkline points={history} label={t.sparklineLabel} />
             </span>
 
             <span className="mt-2.5 flex items-center gap-2.5">

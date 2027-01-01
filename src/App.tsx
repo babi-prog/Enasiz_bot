@@ -29,6 +29,7 @@ import { isOpenMarket, rankHotMarkets } from './lib/hot'
 import { WebApp } from './lib/telegram'
 import { useDashboardData, type DashboardMode } from './lib/useDashboard'
 import { useLiveSession } from './lib/useLiveSession'
+import { useSparkHistories } from './lib/useMarketHistory'
 import { cn, formatInt, haptic, isValidPriceMu, WELCOME_GRANT_MU } from './lib/utils'
 import type {
   ApiOrder,
@@ -401,6 +402,16 @@ function App() {
       })
     : orderedMarkets
   const hotMarkets = rankHotMarkets(frameMarkets)
+  const sparklineIds = Array.from(
+    new Set(
+      [...visibleMarkets, ...hotMarkets]
+        .map((market) => market.live?.numeric_id)
+        .filter((id): id is number => id !== undefined),
+    ),
+  ).sort((first, second) => first - second)
+  const sparklineHistories = useSparkHistories(
+    isLive ? sparklineIds.join(',') : '',
+  )
   const openMarketCount = frameMarkets.filter(isOpenMarket).length
   const heroOpenForecasts = isLive
     ? live.data
@@ -467,6 +478,9 @@ function App() {
               market={market}
               lang={lang}
               onForecast={handleForecast}
+              history={
+                market.live ? sparklineHistories[market.live.numeric_id] : undefined
+              }
               stale={live.stale}
               nowMs={nowMinute}
             />
@@ -799,6 +813,7 @@ function App() {
                   </div>
                   <HotMarketsCarousel
                     markets={hotMarkets}
+                    histories={sparklineHistories}
                     lang={lang}
                     onOpen={handleOpenMarket}
                     onForecast={handleForecast}

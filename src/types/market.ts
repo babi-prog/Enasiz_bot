@@ -2,6 +2,8 @@ export type Lang = 'en' | 'am'
 export type Category = 'tech' | 'sports' | 'weather' | 'culture' | 'exams' | 'community'
 export type Side = 'yes' | 'no'
 export type HorizonBucket = 'short' | 'long'
+export type HistoryRange = '1d' | '1w' | 'all'
+export interface HistoryPoint { timestamp: string; yes_percent: number }
 export type Localized = Record<Lang, string>
 export interface BookLevel { price_mu: number; shares: number }
 export interface LiveMarketMeta {
@@ -73,6 +75,11 @@ export interface ApiBook {
   last_trade_yes_price_mu: number | null
   bids: ApiBookLevel[]
   asks: ApiBookLevel[]
+}
+export interface ApiMarketHistory {
+  market_id: number
+  range: HistoryRange
+  points: HistoryPoint[]
 }
 export interface ApiPosition {
   market_id: number
