@@ -7,7 +7,7 @@ export function marketHorizon(market: Market): HorizonBucket {
   return market.bucket ?? 'long'
 }
 
-function parseResolveAt(value: string): Date | null {
+export function parseResolveAt(value: string): Date | null {
   const trimmed = value.trim()
   if (!trimmed) return null
   let iso = trimmed

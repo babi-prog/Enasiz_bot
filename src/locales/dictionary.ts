@@ -150,6 +150,13 @@ const en = {
   adminSuggestionRejectError: 'Could not reject suggestion',
   adminSuggestionFallbackNote: 'Leave blank to use the resolution source.',
   adminSuggestionSourceRequired: 'Enter a resolution source.',
+  heroValue: 'Forecast what happens next — with free points.',
+  heroOpenForecasts: 'Open forecasts',
+  heroPointsInPlay: 'Points in play',
+  hotToday: 'Hot today',
+  allForecasts: 'All forecasts',
+  hotCarouselLabel: 'Hot today forecasts',
+  hotSlideLabel: 'Hot forecast {n}',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -307,5 +314,12 @@ const am: Record<DictKey, string> = {
   adminSuggestionRejectError: 'ጥያቄ ውድቅ ማድረግ አልተቻለም',
   adminSuggestionFallbackNote: 'ባዶ ከተዉት የውጤት ምንጩ ይጠቀማል።',
   adminSuggestionSourceRequired: 'የውጤት ምንጭ ያስገቡ።',
+  heroValue: 'ቀጣዩን የሚሆነውን ይተንብዩ — በነፃ ነጥቦች።',
+  heroOpenForecasts: 'ክፍት ትንበያዎች',
+  heroPointsInPlay: 'በትንበያ ላይ ያሉ ነጥቦች',
+  hotToday: 'የዛሬ ትኩስ',
+  allForecasts: 'ሁሉም ትንበያዎች',
+  hotCarouselLabel: 'የዛሬ ትኩስ ትንበያዎች',
+  hotSlideLabel: 'ትኩስ ትንበያ {n}',
 }
 export const dictionary = { en, am }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Info, Lightbulb } from 'lucide-react'
+import { Check, Info, Lightbulb, Sparkles } from 'lucide-react'
 import { AdminPanel } from './components/AdminPanel'
 import { Dashboard } from './components/Dashboard'
 import { Header } from './components/Header'
+import { HotMarketsCarousel } from './components/HotMarketsCarousel'
 import { LivePortfolio } from './components/LivePortfolio'
 import { LiveStatus } from './components/LiveStatus'
 import { MarketCard } from './components/MarketCard'
@@ -21,6 +22,7 @@ import {
   selectDataMode,
 } from './lib/api'
 import { marketHorizon, type HorizonFilter } from './lib/horizon'
+import { isOpenMarket, rankHotMarkets } from './lib/hot'
 import { WebApp } from './lib/telegram'
 import { useDashboardData, type DashboardMode } from './lib/useDashboard'
 import { useLiveSession } from './lib/useLiveSession'
@@ -217,6 +219,13 @@ function App() {
     setSheet({ market, side })
   }
 
+  function handleOpenMarket(market: Market) {
+    if (isLive && (!market.live || market.live.status !== 'OPEN')) return
+    haptic('select')
+    setOrderError(null)
+    setSheet({ market, side: null })
+  }
+
   function handleForecastAgain(suggested: ApiSuggestedMarket) {
     haptic('select')
     setOrderError(null)
@@ -371,6 +380,23 @@ function App() {
   const orderedMarkets = isMock
     ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
     : filteredMarkets
+  const hotMarkets = rankHotMarkets(frameMarkets)
+  const openMarketCount = frameMarkets.filter(isOpenMarket).length
+  const heroOpenForecasts = isLive
+    ? live.data
+      ? openMarketCount
+      : null
+    : isMock
+      ? mockMarkets
+        ? openMarketCount
+        : null
+      : null
+  const heroPointsInPlayMu =
+    isLive && live.data
+      ? frameMarkets
+          .filter(isOpenMarket)
+          .reduce((total, market) => total + Math.max(0, market.live?.collateral_mu ?? 0), 0)
+      : null
 
   const marketsContent = isLive ? (
     live.loading && !live.data ? (
@@ -546,6 +572,8 @@ function App() {
           onToggleLang={handleToggleLang}
           balanceMu={balanceMu}
           modeBadge={modeBadge}
+          openForecasts={heroOpenForecasts}
+          pointsInPlayMu={heroPointsInPlayMu}
         />
 
         <main className="flex-1 px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4">
@@ -654,11 +682,38 @@ function App() {
 
           {view === 'markets' ? (
             <>
-              <div
-                role="group"
-                aria-label={t.markets}
-                className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
+              {hotMarkets.length > 0 && (
+                <section aria-labelledby="hot-today-heading" className="mt-4">
+                  <div className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="grid h-7 w-7 place-items-center rounded-chip border border-gold/40 bg-gold-soft text-gold"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" strokeWidth={2.2} />
+                    </span>
+                    <h2
+                      id="hot-today-heading"
+                      className="font-display text-[16px] font-bold text-ink"
+                    >
+                      {t.hotToday}
+                    </h2>
+                  </div>
+                  <HotMarketsCarousel markets={hotMarkets} lang={lang} onOpen={handleOpenMarket} />
+                </section>
+              )}
+
+              <section aria-labelledby="all-forecasts-heading" className="mt-5">
+                <h2
+                  id="all-forecasts-heading"
+                  className="font-display text-[16px] font-bold text-ink"
+                >
+                  {t.allForecasts}
+                </h2>
+                <div
+                  role="group"
+                  aria-label={t.markets}
+                  className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
                 {HORIZON_FILTERS.map((filter) => {
                   const label = t[HORIZON_FILTER_KEYS[filter]]
                   const active = horizon === filter
@@ -739,7 +794,8 @@ function App() {
                 </div>
               )}
 
-              {marketsContent}
+                {marketsContent}
+              </section>
             </>
           ) : view === 'portfolio' ? (
             portfolioContent
