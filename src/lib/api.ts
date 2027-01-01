@@ -406,3 +406,96 @@ export function cancelOrder(
     body: JSON.stringify({ account_id: accountId }),
   })
 }
+
+export type AdminResolution = 'YES' | 'NO' | 'VOID'
+
+export interface ApiAdminCreateMarketRequest {
+  question: string
+  resolution_source: string
+  fallback_source: string
+  resolve_at: string | null
+}
+
+// Admin key is supplied per call from in-memory component state only.
+// It is never persisted, logged, or included in error messages.
+async function adminFetch<T>(
+  path: string,
+  adminKey: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  headers.set('X-Admin-Key', adminKey)
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      credentials: 'omit',
+      headers,
+    })
+  } catch {
+    throw new ApiRequestError(0, 'unable to reach the server')
+  }
+
+  const body = await readJson(response)
+  if (!response.ok) {
+    throw new ApiRequestError(
+      response.status,
+      extractDetail(body) || `HTTP ${response.status}`,
+      parseRetryAfter(response.headers.get('Retry-After')),
+    )
+  }
+  return body as T
+}
+
+// Checks the key against the existing admin create endpoint using an
+// intentionally empty draft: a valid key reaches validation (422) and creates
+// nothing, while a wrong key is rejected (401/403). No extra backend route.
+export async function verifyAdminKey(adminKey: string): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}/admin/markets`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Key': adminKey,
+      },
+      body: JSON.stringify({
+        question: '',
+        resolution_source: '',
+        fallback_source: '',
+        resolve_at: null,
+      }),
+    })
+  } catch {
+    throw new ApiRequestError(0, 'unable to reach the server')
+  }
+  if (response.status === 422) return
+  const body = await readJson(response)
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, extractDetail(body) || `HTTP ${response.status}`)
+  }
+}
+
+export function adminCreateMarket(
+  adminKey: string,
+  payload: ApiAdminCreateMarketRequest,
+): Promise<ApiMarket> {
+  return adminFetch<ApiMarket>('/admin/markets', adminKey, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function adminResolveMarket(
+  adminKey: string,
+  marketId: number,
+  resolution: AdminResolution,
+): Promise<unknown> {
+  return adminFetch<unknown>(`/admin/markets/${marketId}/resolve`, adminKey, {
+    method: 'POST',
+    body: JSON.stringify({ resolution }),
+  })
+}

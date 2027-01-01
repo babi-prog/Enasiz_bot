@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Info } from 'lucide-react'
+import { AdminPanel } from './components/AdminPanel'
 import { Dashboard } from './components/Dashboard'
 import { Header } from './components/Header'
 import { LivePortfolio } from './components/LivePortfolio'
@@ -88,6 +89,7 @@ function App() {
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [horizon, setHorizon] = useState<HorizonFilter>('all')
   const [view, setView] = useState<View>('markets')
+  const [adminOpen, setAdminOpen] = useState(false)
   const [mockBalanceMu, setMockBalanceMu] = useState(WELCOME_GRANT_MU)
   const [mockPositions, setMockPositions] = useState<Position[]>([])
   const [mockMarkets, setMockMarkets] = useState<Market[] | null>(null)
@@ -724,12 +726,39 @@ function App() {
             </>
           )}
 
-          <footer className="mt-6 flex items-start gap-2 rounded-card border border-line bg-card px-3.5 py-3 text-[11px] leading-relaxed text-ink-2">
-            <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold" strokeWidth={2.2} />
-            <p>{t.disclaimer}</p>
+          <footer className="mt-6 flex items-center gap-2 rounded-card border border-line bg-card px-3.5 py-3 text-[11px] leading-relaxed text-ink-2">
+            <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 self-start text-gold" strokeWidth={2.2} />
+            <p className="min-w-0 flex-1">{t.disclaimer}</p>
+            <button
+              type="button"
+              onClick={() => {
+                haptic('select')
+                setAdminOpen(true)
+              }}
+              className="shrink-0 self-end rounded-control px-1.5 py-1 font-display text-[11px] font-bold text-ink-3 underline decoration-line-strong underline-offset-2 transition-colors hover:text-gold"
+            >
+              {t.adminLink}
+            </button>
           </footer>
         </main>
       </div>
+
+      {adminOpen && (
+        <AdminPanel
+          lang={lang}
+          onClose={() => {
+            setAdminOpen(false)
+          }}
+          onChanged={
+            isLive
+              ? () => {
+                  void live.refresh()
+                  void dashboard.refresh()
+                }
+              : undefined
+          }
+        />
+      )}
 
       <OrderSheet
         key={
