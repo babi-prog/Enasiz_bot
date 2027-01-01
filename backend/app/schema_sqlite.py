@@ -179,6 +179,29 @@ MARKET_STATEMENTS: tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_notifications_status_created "
     "ON notifications(status, created_at)",
+    """
+    CREATE TABLE IF NOT EXISTS suggestions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL
+            CONSTRAINT fk_suggestions_account REFERENCES accounts(id),
+        question TEXT NOT NULL
+            CONSTRAINT ck_suggestions_question
+            CHECK(length(trim(question)) > 0 AND length(question) <= 200),
+        resolution_source_hint TEXT,
+        resolve_at TEXT,
+        status TEXT NOT NULL DEFAULT 'PENDING'
+            CONSTRAINT ck_suggestions_status
+            CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+        market_id INTEGER
+            CONSTRAINT fk_suggestions_market REFERENCES markets(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        decided_at TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_suggestions_status_created "
+    "ON suggestions(status, created_at, id)",
+    "CREATE INDEX IF NOT EXISTS idx_suggestions_account_status "
+    "ON suggestions(account_id, status)",
 )
 
 DEMO_STATEMENTS: tuple[str, ...] = (

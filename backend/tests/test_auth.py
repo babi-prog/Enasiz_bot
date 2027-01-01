@@ -529,10 +529,15 @@ def test_public_and_admin_routes_have_no_account_scoped_body_acceptance(tmp_path
                     )
                 ), f"unexpected account_id body on {method.upper()} {path}"
             else:
-                # Admin/auth/webhook bodies never carry account_id.
+                # Admin/auth/webhook/suggestion bodies never carry account_id;
+                # the suggestion submitter comes from the JWT session.
                 allowed_without_account = (
                     path.startswith("/api/admin/")
-                    or path in ("/api/auth/telegram", "/api/demo/webhook")
+                    or path in (
+                        "/api/auth/telegram",
+                        "/api/demo/webhook",
+                        "/api/suggestions",
+                    )
                 )
                 assert allowed_without_account, (
                     f"unexpected body route {method.upper()} {path}"

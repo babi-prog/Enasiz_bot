@@ -264,3 +264,30 @@ export interface ApiLedgerPage {
   items: ApiLedgerItem[]
   next_cursor: string | null
 }
+export type SuggestionStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export interface ApiSuggestion {
+  id: number
+  account_id: number
+  question: string
+  resolution_source_hint: string | null
+  resolve_at: string | null
+  status: SuggestionStatus
+  market_id: number | null
+  created_at: string
+  decided_at: string | null
+}
+export interface ApiSuggestionCreateRequest {
+  question: string
+  resolution_source_hint?: string | null
+  resolve_at?: string | null
+}
+export interface ApiSuggestionApproveRequest {
+  question?: string
+  resolution_source?: string
+  fallback_source?: string
+  resolve_at?: string | null
+}
+export interface ApiSuggestionApproveResponse {
+  suggestion: ApiSuggestion
+  market: ApiMarket
+}

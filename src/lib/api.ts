@@ -11,6 +11,10 @@ import type {
   ApiPlaceOrderResponse,
   ApiPortfolio,
   ApiPosition,
+  ApiSuggestion,
+  ApiSuggestionApproveRequest,
+  ApiSuggestionApproveResponse,
+  ApiSuggestionCreateRequest,
 } from '../types/market'
 
 function normalizeApiBase(raw: string): string {
@@ -498,4 +502,43 @@ export function adminResolveMarket(
     method: 'POST',
     body: JSON.stringify({ resolution }),
   })
+}
+
+export function createSuggestion(
+  payload: ApiSuggestionCreateRequest,
+): Promise<ApiSuggestion> {
+  return apiFetch<ApiSuggestion>('/suggestions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchAdminSuggestions(adminKey: string): Promise<ApiSuggestion[]> {
+  return adminFetch<ApiSuggestion[]>('/admin/suggestions', adminKey, { method: 'GET' })
+}
+
+export function approveAdminSuggestion(
+  adminKey: string,
+  suggestionId: number,
+  payload: ApiSuggestionApproveRequest,
+): Promise<ApiSuggestionApproveResponse> {
+  return adminFetch<ApiSuggestionApproveResponse>(
+    `/admin/suggestions/${suggestionId}/approve`,
+    adminKey,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function rejectAdminSuggestion(
+  adminKey: string,
+  suggestionId: number,
+): Promise<ApiSuggestion> {
+  return adminFetch<ApiSuggestion>(
+    `/admin/suggestions/${suggestionId}/reject`,
+    adminKey,
+    { method: 'POST' },
+  )
 }

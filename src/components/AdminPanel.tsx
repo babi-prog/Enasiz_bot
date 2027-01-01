@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Check, Info, RefreshCw, X } from 'lucide-react'
+import { Check, Info, Lightbulb, RefreshCw, X } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
 import {
   adminCreateMarket,
   adminResolveMarket,
+  approveAdminSuggestion,
   ApiRequestError,
   describeApiError,
+  fetchAdminSuggestions,
   fetchMarkets,
+  rejectAdminSuggestion,
   verifyAdminKey,
   type AdminResolution,
 } from '../lib/api'
 import { cn, haptic } from '../lib/utils'
-import type { ApiMarket, Lang } from '../types/market'
+import type { ApiMarket, ApiSuggestion, Lang } from '../types/market'
 
 interface AdminPanelProps {
   lang: Lang
@@ -22,6 +25,14 @@ interface AdminPanelProps {
 interface PendingResolve {
   market: ApiMarket
   resolution: AdminResolution
+}
+
+interface ApproveDraft {
+  suggestionId: number
+  question: string
+  resolutionSource: string
+  fallbackSource: string
+  resolveDate: string
 }
 
 const FIELD_CLASS =
@@ -47,6 +58,18 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
   const [markets, setMarkets] = useState<ApiMarket[] | null>(null)
   const [marketsLoading, setMarketsLoading] = useState(false)
   const [marketsError, setMarketsError] = useState<string | null>(null)
+
+  const [suggestions, setSuggestions] = useState<ApiSuggestion[] | null>(null)
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false)
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null)
+  const [suggestionActionError, setSuggestionActionError] = useState<string | null>(null)
+  const [suggestionActionSuccess, setSuggestionActionSuccess] = useState<
+    'approved' | 'rejected' | null
+  >(null)
+  const [approveDraft, setApproveDraft] = useState<ApproveDraft | null>(null)
+  const [approveError, setApproveError] = useState<string | null>(null)
+  const [approving, setApproving] = useState(false)
+  const [rejectingId, setRejectingId] = useState<number | null>(null)
 
   const [question, setQuestion] = useState('')
   const [resolutionSource, setResolutionSource] = useState('')
@@ -96,11 +119,32 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
     }
   }, [])
 
+  const loadSuggestions = useCallback(async (key: string) => {
+    setSuggestionsLoading(true)
+    setSuggestionsError(null)
+    try {
+      const list = await fetchAdminSuggestions(key)
+      setSuggestions(list)
+    } catch (error) {
+      setSuggestionsError(describeApiError(error))
+    } finally {
+      setSuggestionsLoading(false)
+    }
+  }, [])
+
   function lockPanel() {
     setAdminKey(null)
     setMarkets(null)
     setPending(null)
     setResolving(false)
+    setSuggestions(null)
+    setSuggestionsError(null)
+    setSuggestionActionError(null)
+    setSuggestionActionSuccess(null)
+    setApproveDraft(null)
+    setApproveError(null)
+    setApproving(false)
+    setRejectingId(null)
     setGateError(t.adminInvalidKey)
   }
 
@@ -129,6 +173,7 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
       setKeyInput('')
       setGateError(null)
       void loadMarkets()
+      void loadSuggestions(keyInput)
     } catch (error) {
       if (error instanceof ApiRequestError && (error.status === 401 || error.status === 403)) {
         setGateError(t.adminInvalidKey)
@@ -192,6 +237,92 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
       handleAdminError(error, setResolveError)
     } finally {
       setResolving(false)
+    }
+  }
+
+  function openApprove(suggestion: ApiSuggestion) {
+    haptic('select')
+    setSuggestionActionError(null)
+    setSuggestionActionSuccess(null)
+    setApproveError(null)
+    setApproveDraft({
+      suggestionId: suggestion.id,
+      question: suggestion.question,
+      resolutionSource: suggestion.resolution_source_hint ?? '',
+      fallbackSource: '',
+      resolveDate: suggestion.resolve_at ? suggestion.resolve_at.slice(0, 10) : '',
+    })
+  }
+
+  async function handleConfirmApprove() {
+    if (approving || adminKey === null || !approveDraft) return
+    const nextQuestion = approveDraft.question.trim()
+    const nextSource = approveDraft.resolutionSource.trim()
+    const nextFallback = approveDraft.fallbackSource.trim()
+    setApproveError(null)
+    if (!nextQuestion) {
+      haptic('error')
+      setApproveError(t.suggestQuestionRequired)
+      return
+    }
+    if (nextQuestion.length > 200) {
+      haptic('error')
+      setApproveError(t.suggestQuestionTooLong)
+      return
+    }
+    if (!nextSource) {
+      haptic('error')
+      setApproveError(t.adminSuggestionSourceRequired)
+      return
+    }
+    let resolveAt: string | null = null
+    if (approveDraft.resolveDate) {
+      const timestamp = `${approveDraft.resolveDate}T23:59:59Z`
+      const parsed = Date.parse(timestamp)
+      if (!Number.isFinite(parsed) || parsed <= Date.now()) {
+        haptic('error')
+        setApproveError(t.suggestDatePast)
+        return
+      }
+      resolveAt = timestamp
+    }
+    haptic('select')
+    setApproving(true)
+    try {
+      await approveAdminSuggestion(adminKey, approveDraft.suggestionId, {
+        question: nextQuestion,
+        resolution_source: nextSource,
+        ...(nextFallback ? { fallback_source: nextFallback } : {}),
+        resolve_at: resolveAt,
+      })
+      setApproveDraft(null)
+      setApproveError(null)
+      setSuggestionActionSuccess('approved')
+      haptic('success')
+      await Promise.all([loadSuggestions(adminKey), loadMarkets()])
+      onChanged?.()
+    } catch (error) {
+      handleAdminError(error, setApproveError)
+    } finally {
+      setApproving(false)
+    }
+  }
+
+  async function handleReject(suggestionId: number) {
+    if (rejectingId !== null || adminKey === null) return
+    haptic('select')
+    setSuggestionActionError(null)
+    setSuggestionActionSuccess(null)
+    setRejectingId(suggestionId)
+    try {
+      await rejectAdminSuggestion(adminKey, suggestionId)
+      setSuggestionActionSuccess('rejected')
+      haptic('success')
+      await loadSuggestions(adminKey)
+    } catch (error) {
+      handleAdminError(error, setSuggestionActionError)
+    } finally {
+      setRejectingId(null)
     }
   }
 
@@ -322,6 +453,240 @@ export function AdminPanel({ lang, onClose, onChanged }: AdminPanelProps) {
                   </div>
                 </div>
               </div>
+
+              <section className="mt-4 rounded-card border border-line bg-card p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="flex min-w-0 items-center gap-2 font-display text-[15px] font-semibold text-ink">
+                    <Lightbulb
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-gold"
+                      strokeWidth={2.2}
+                    />
+                    <span className="truncate">{t.adminSuggestionsTitle}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (adminKey === null) return
+                      setSuggestionActionError(null)
+                      setSuggestionActionSuccess(null)
+                      void loadSuggestions(adminKey)
+                    }}
+                    disabled={suggestionsLoading || approving}
+                    className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-control border border-line bg-inset px-3 font-display text-[12px] font-bold text-gold transition-colors hover:border-gold disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={cn('h-3.5 w-3.5', suggestionsLoading && 'animate-spin')}
+                      strokeWidth={2.2}
+                    />
+                    {t.adminRefresh}
+                  </button>
+                </div>
+
+                {suggestionActionSuccess && (
+                  <p
+                    role="status"
+                    className="mt-3 flex items-center gap-1.5 rounded-control border border-success bg-success-soft px-3 py-2 text-[12px] font-semibold text-ink"
+                  >
+                    <Check
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-success"
+                      strokeWidth={2.6}
+                    />
+                    {suggestionActionSuccess === 'approved'
+                      ? t.adminSuggestionApproved
+                      : t.adminSuggestionRejected}
+                  </p>
+                )}
+                {suggestionActionError && (
+                  <p
+                    role="alert"
+                    className="mt-3 break-words rounded-control border border-error bg-error-soft px-3 py-2 text-[12px] font-semibold text-ink"
+                  >
+                    {t.adminSuggestionRejectError}: {suggestionActionError}
+                  </p>
+                )}
+                {suggestionsError && (
+                  <p
+                    role="alert"
+                    className="mt-3 break-words rounded-control border border-error bg-error-soft px-3 py-2 text-[12px] font-semibold text-ink"
+                  >
+                    {t.adminSuggestionsError} {suggestionsError}
+                  </p>
+                )}
+
+                {approveDraft ? (
+                  <div className="mt-3 rounded-card border border-warning bg-warning-soft p-3.5">
+                    <h4 className="font-display text-[14px] font-semibold text-ink">
+                      {t.adminSuggestionApproveTitle}
+                    </h4>
+                    <p className="mt-1.5 text-[12px] font-semibold leading-relaxed text-ink-2">
+                      {t.adminSuggestionApproveNote}
+                    </p>
+                    <label
+                      htmlFor={`approve-q-${rawId}`}
+                      className={cn('mt-3 block', LABEL_CLASS)}
+                    >
+                      {t.adminQuestion}
+                    </label>
+                    <textarea
+                      id={`approve-q-${rawId}`}
+                      rows={2}
+                      maxLength={200}
+                      value={approveDraft.question}
+                      onChange={(event) => {
+                        setApproveDraft({ ...approveDraft, question: event.target.value })
+                        setApproveError(null)
+                      }}
+                      className={cn('mt-1.5 resize-y py-2.5', FIELD_CLASS)}
+                    />
+                    <label
+                      htmlFor={`approve-rs-${rawId}`}
+                      className={cn('mt-3 block', LABEL_CLASS)}
+                    >
+                      {t.adminResolutionSource}
+                    </label>
+                    <input
+                      id={`approve-rs-${rawId}`}
+                      type="text"
+                      value={approveDraft.resolutionSource}
+                      onChange={(event) => {
+                        setApproveDraft({ ...approveDraft, resolutionSource: event.target.value })
+                        setApproveError(null)
+                      }}
+                      className={cn('mt-1.5', FIELD_CLASS)}
+                    />
+                    <label
+                      htmlFor={`approve-fs-${rawId}`}
+                      className={cn('mt-3 block', LABEL_CLASS)}
+                    >
+                      {t.adminFallbackSource}
+                    </label>
+                    <input
+                      id={`approve-fs-${rawId}`}
+                      type="text"
+                      value={approveDraft.fallbackSource}
+                      onChange={(event) => {
+                        setApproveDraft({ ...approveDraft, fallbackSource: event.target.value })
+                        setApproveError(null)
+                      }}
+                      className={cn('mt-1.5', FIELD_CLASS)}
+                    />
+                    <p className="mt-1 text-[11px] font-semibold text-ink-2">
+                      {t.adminSuggestionFallbackNote}
+                    </p>
+                    <label
+                      htmlFor={`approve-date-${rawId}`}
+                      className={cn('mt-3 block', LABEL_CLASS)}
+                    >
+                      {t.adminResolveAt}
+                    </label>
+                    <input
+                      id={`approve-date-${rawId}`}
+                      type="date"
+                      value={approveDraft.resolveDate}
+                      onChange={(event) => {
+                        setApproveDraft({ ...approveDraft, resolveDate: event.target.value })
+                        setApproveError(null)
+                      }}
+                      className={cn('mt-1.5', FIELD_CLASS)}
+                    />
+                    {approveError && (
+                      <p
+                        role="alert"
+                        className="mt-3 break-words rounded-control border border-error bg-error-soft px-3 py-2 text-[12px] font-semibold text-ink"
+                      >
+                        {t.adminSuggestionApprovalError}: {approveError}
+                      </p>
+                    )}
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (approving) return
+                          setApproveDraft(null)
+                          setApproveError(null)
+                        }}
+                        disabled={approving}
+                        className="min-h-11 rounded-control border border-line bg-card px-3 font-display text-[13px] font-bold text-ink-2 transition-colors hover:border-line-strong disabled:opacity-60"
+                      >
+                        {t.adminCancel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleConfirmApprove()
+                        }}
+                        disabled={approving}
+                        className="min-h-11 rounded-control bg-gold px-3 font-display text-[13px] font-bold text-on-gold shadow-glow-gold transition duration-150 active:bg-gold-press disabled:cursor-not-allowed disabled:bg-inset disabled:text-ink-3 disabled:shadow-none"
+                      >
+                        {approving ? t.adminSuggestionApproving : t.adminSuggestionConfirm}
+                      </button>
+                    </div>
+                  </div>
+                ) : suggestionsLoading && suggestions === null ? (
+                  <p className="mt-3 rounded-card border border-line bg-inset px-3.5 py-4 text-center text-[12px] font-semibold text-ink-2">
+                    {t.adminLoadingSuggestions}
+                  </p>
+                ) : suggestions && suggestions.length === 0 ? (
+                  <p className="mt-3 rounded-card border border-dashed border-line-strong bg-inset px-3.5 py-4 text-center text-[12px] font-semibold text-ink-2">
+                    {t.adminNoSuggestions}
+                  </p>
+                ) : suggestions ? (
+                  <ul className="mt-3 space-y-3">
+                    {suggestions.map((suggestion) => (
+                      <li
+                        key={suggestion.id}
+                        className="rounded-card border border-line bg-inset p-3.5"
+                      >
+                        <div className="flex items-start gap-2">
+                          <Lightbulb
+                            aria-hidden="true"
+                            className="mt-0.5 h-4 w-4 shrink-0 text-gold"
+                            strokeWidth={2.2}
+                          />
+                          <p className="min-w-0 break-words font-display text-[14px] font-semibold leading-snug text-ink">
+                            {suggestion.question}
+                          </p>
+                        </div>
+                        {suggestion.resolution_source_hint && (
+                          <p className="mt-2 break-words text-[12px] font-semibold leading-relaxed text-ink-2">
+                            {t.suggestSourceHint}: {suggestion.resolution_source_hint}
+                          </p>
+                        )}
+                        {suggestion.resolve_at && (
+                          <p className="mt-1 text-[12px] font-semibold text-ink-2">
+                            {t.adminResolveAt}: {suggestion.resolve_at.slice(0, 10)}
+                          </p>
+                        )}
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openApprove(suggestion)}
+                            disabled={rejectingId !== null || approving}
+                            className="min-h-11 rounded-control border border-yes bg-yes-soft px-2 font-display text-[13px] font-bold text-yes transition-colors active:bg-yes-press active:text-on-yes disabled:opacity-60"
+                          >
+                            {t.adminSuggestionApprove}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleReject(suggestion.id)
+                            }}
+                            disabled={rejectingId !== null || approving}
+                            className="min-h-11 rounded-control border border-no bg-no-soft px-2 font-display text-[13px] font-bold text-no transition-colors active:bg-no-press active:text-on-no disabled:opacity-60"
+                          >
+                            {rejectingId === suggestion.id
+                              ? t.adminSuggestionRejecting
+                              : t.adminSuggestionReject}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
 
               <section className="mt-4 rounded-card border border-line bg-card p-3.5">
                 <h3 className="font-display text-[15px] font-semibold text-ink">{t.adminCreateTitle}</h3>

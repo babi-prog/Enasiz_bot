@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Info } from 'lucide-react'
+import { Check, Info, Lightbulb } from 'lucide-react'
 import { AdminPanel } from './components/AdminPanel'
 import { Dashboard } from './components/Dashboard'
 import { Header } from './components/Header'
@@ -10,6 +10,7 @@ import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
 import { PortfolioStats } from './components/PortfolioStats'
 import { ReentryCard } from './components/ReentryCard'
+import { SuggestMarketSheet } from './components/SuggestMarketSheet'
 import { TibebStrip } from './components/TibebStrip'
 import { dictionary, type DictKey } from './locales/dictionary'
 import {
@@ -90,6 +91,7 @@ function App() {
   const [horizon, setHorizon] = useState<HorizonFilter>('all')
   const [view, setView] = useState<View>('markets')
   const [adminOpen, setAdminOpen] = useState(false)
+  const [suggestOpen, setSuggestOpen] = useState(false)
   const [mockBalanceMu, setMockBalanceMu] = useState(WELCOME_GRANT_MU)
   const [mockPositions, setMockPositions] = useState<Position[]>([])
   const [mockMarkets, setMockMarkets] = useState<Market[] | null>(null)
@@ -687,6 +689,27 @@ function App() {
                 })}
               </div>
 
+              {isLive && live.data && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptic('select')
+                    setSuggestOpen(true)
+                  }}
+                  className="mt-4 flex min-h-12 w-full items-center gap-3 rounded-card border border-line bg-card px-3.5 py-3 text-left shadow-card transition-colors hover:border-gold active:bg-pressed"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-control border border-gold bg-gold-soft text-gold"
+                  >
+                    <Lightbulb className="h-4 w-4" strokeWidth={2.2} />
+                  </span>
+                  <span className="min-w-0 flex-1 font-display text-[13px] font-bold text-ink">
+                    {t.suggestEntry}
+                  </span>
+                </button>
+              )}
+
               {isMock && (
                 <div
                   role="group"
@@ -742,6 +765,15 @@ function App() {
           </footer>
         </main>
       </div>
+
+      {suggestOpen && (
+        <SuggestMarketSheet
+          lang={lang}
+          onClose={() => {
+            setSuggestOpen(false)
+          }}
+        />
+      )}
 
       {adminOpen && (
         <AdminPanel

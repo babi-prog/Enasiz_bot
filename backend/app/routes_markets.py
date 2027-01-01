@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, R
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 
-from . import markets, seed
+from . import markets, seed, suggestions
 from .auth import current_account_id, require_same_account
 from .errors import ApiError, QueueFullError
 
@@ -45,6 +45,23 @@ class CancelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     account_id: StrictInt
+
+
+class SuggestionCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: StrictStr
+    resolution_source_hint: StrictStr | None = None
+    resolve_at: StrictStr | None = None
+
+
+class SuggestionApproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: StrictStr | None = None
+    resolution_source: StrictStr | None = None
+    fallback_source: StrictStr | None = None
+    resolve_at: StrictStr | None = None
 
 
 def _require_admin(request: Request, provided: str | None) -> None:
@@ -117,6 +134,80 @@ def register_market_routes(app: FastAPI) -> None:
                 "RESOLVE", market_id=market_id, resolution=body.resolution
             )
         except (ApiError, QueueFullError) as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=result)
+
+    @router.post("/suggestions")
+    async def create_suggestion(
+        body: SuggestionCreateRequest,
+        request: Request,
+        caller_id: int = Depends(current_account_id),
+    ) -> JSONResponse:
+        cfg = request.app.state.settings
+        try:
+            result = await asyncio.to_thread(
+                suggestions.create_suggestion,
+                cfg.db_path,
+                caller_id,
+                body.question,
+                body.resolution_source_hint,
+                body.resolve_at,
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        return JSONResponse(status_code=200, content=result)
+
+    @router.get("/admin/suggestions")
+    async def admin_list_suggestions(
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        cfg = request.app.state.settings
+        result = await asyncio.to_thread(suggestions.list_pending_suggestions, cfg.db_path)
+        return JSONResponse(status_code=200, content=result)
+
+    @router.post("/admin/suggestions/{suggestion_id}/approve")
+    async def admin_approve_suggestion(
+        suggestion_id: int,
+        body: SuggestionApproveRequest,
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        cfg = request.app.state.settings
+        overrides: dict[str, object] = {
+            "question": body.question,
+            "resolution_source": body.resolution_source,
+            "fallback_source": body.fallback_source,
+        }
+        if "resolve_at" in body.model_fields_set:
+            overrides["resolve_at"] = body.resolve_at
+        try:
+            result = await asyncio.to_thread(
+                suggestions.approve_suggestion,
+                cfg.db_path,
+                suggestion_id,
+                **overrides,
+            )
+        except ApiError as exc:
+            raise _to_http(exc) from exc
+        request.app.state.matcher.schedule_requote(int(result["market"]["id"]))
+        return JSONResponse(status_code=200, content=result)
+
+    @router.post("/admin/suggestions/{suggestion_id}/reject")
+    async def admin_reject_suggestion(
+        suggestion_id: int,
+        request: Request,
+        x_admin_key: str | None = Header(default=None),
+    ) -> JSONResponse:
+        _require_admin(request, x_admin_key)
+        cfg = request.app.state.settings
+        try:
+            result = await asyncio.to_thread(
+                suggestions.reject_suggestion, cfg.db_path, suggestion_id
+            )
+        except ApiError as exc:
             raise _to_http(exc) from exc
         return JSONResponse(status_code=200, content=result)
 
