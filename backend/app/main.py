@@ -45,6 +45,8 @@ def create_app(
         notify_task: asyncio.Task | None = None
         telegram_stop: asyncio.Event | None = None
         telegram_task: asyncio.Task | None = None
+        daily_stop: asyncio.Event | None = None
+        daily_task: asyncio.Task | None = None
         try:
             await asyncio.to_thread(init_schema, cfg.db_path)
             await asyncio.to_thread(init_markets_schema, cfg.db_path)
@@ -65,9 +67,34 @@ def create_app(
                     mm_bot.ensure_bot_account, cfg.db_path
                 )
             await matcher.start()
-            if mm_enabled and await asyncio.to_thread(leader_guard.ensure_leader):
-                await asyncio.to_thread(
-                    mm_bot.backfill_open_markets, cfg.db_path, matcher.mm_bot_id
+            if await asyncio.to_thread(leader_guard.ensure_leader):
+                daily_result: dict[str, object] | None = None
+                if cfg.daily_markets_enabled:
+                    from . import daily_markets
+
+                    daily_result = await asyncio.to_thread(
+                        daily_markets.ensure_daily_market, cfg.db_path
+                    )
+                if mm_enabled:
+                    await asyncio.to_thread(
+                        mm_bot.backfill_open_markets, cfg.db_path, matcher.mm_bot_id
+                    )
+                    if (
+                        daily_result is not None
+                        and daily_result.get("created")
+                        and daily_result.get("market") is not None
+                    ):
+                        matcher.schedule_requote(
+                            int(daily_result["market"]["id"])  # type: ignore[index]
+                        )
+            if cfg.daily_markets_enabled:
+                from . import daily_markets
+
+                daily_stop = asyncio.Event()
+                daily_task = asyncio.create_task(
+                    daily_markets.daily_market_loop(
+                        cfg.db_path, matcher, daily_stop, leader_guard=leader_guard
+                    )
                 )
 
             if cfg.bot_token and cfg.telegram_webhook_secret and cfg.public_base_url:
@@ -132,6 +159,12 @@ def create_app(
                 demo_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await demo_task
+            if daily_stop is not None:
+                daily_stop.set()
+            if daily_task is not None:
+                daily_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await daily_task
             if matcher is not None:
                 await matcher.stop()
             await asyncio.to_thread(leader_guard.close)

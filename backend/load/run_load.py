@@ -83,6 +83,7 @@ def start_server(
         {
             "DB_PATH": db_path,
             "DEMO_DEPOSITS_ENABLED": "true",
+            "DAILY_MARKETS_ENABLED": "false",
             "DEMO_WEBHOOK_SECRET": "load-demo-webhook-secret",
             "DEMO_GATEWAY_DELAY_MS": "200",
             "DEMO_DEPOSIT_TTL_MS": "60000",

@@ -203,6 +203,21 @@ MARKET_STATEMENTS: tuple[str, ...] = (
     "ON suggestions(status, created_at, id)",
     "CREATE INDEX IF NOT EXISTS idx_suggestions_account_status "
     "ON suggestions(account_id, status)",
+    """
+    CREATE TABLE IF NOT EXISTS daily_markets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        addis_day TEXT NOT NULL
+            CONSTRAINT ck_daily_markets_addis_day CHECK(length(addis_day) = 10),
+        market_id INTEGER NOT NULL
+            CONSTRAINT fk_daily_markets_market REFERENCES markets(id),
+        template_key TEXT NOT NULL
+            CONSTRAINT ck_daily_markets_template_key
+            CHECK(length(trim(template_key)) > 0),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        CONSTRAINT uq_daily_markets_addis_day UNIQUE(addis_day),
+        CONSTRAINT uq_daily_markets_market UNIQUE(market_id)
+    )
+    """,
 )
 
 DEMO_STATEMENTS: tuple[str, ...] = (

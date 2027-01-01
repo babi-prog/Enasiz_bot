@@ -128,6 +128,7 @@ class Settings:
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     telegram_webhook_secret: str = ""
     public_base_url: str = ""
+    daily_markets_enabled: bool = False
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:
@@ -146,6 +147,7 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         cors_origins=parse_cors_origins(os.environ.get("CORS_ORIGINS")),
         telegram_webhook_secret=os.environ.get("TELEGRAM_WEBHOOK_SECRET", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip(),
+        daily_markets_enabled=_flag("DAILY_MARKETS_ENABLED", True),
     )
 
 
