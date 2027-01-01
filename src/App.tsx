@@ -698,7 +698,13 @@ function App() {
                       {t.hotToday}
                     </h2>
                   </div>
-                  <HotMarketsCarousel markets={hotMarkets} lang={lang} onOpen={handleOpenMarket} />
+                  <HotMarketsCarousel
+                    markets={hotMarkets}
+                    lang={lang}
+                    onOpen={handleOpenMarket}
+                    onForecast={handleForecast}
+                    paused={sheet !== null}
+                  />
                 </section>
               )}
 

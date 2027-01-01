@@ -1,7 +1,7 @@
 import type { DictKey } from '../locales/dictionary'
-import type { Lang, Market } from '../types/market'
+import type { Lang, Market, Side } from '../types/market'
 import { parseResolveAt } from './horizon'
-import { isValidPriceMu, priceToPercent } from './utils'
+import { isValidPriceMu, priceToPercent, RETURN_PER_SHARE_MU } from './utils'
 
 export const HOT_MARKET_LIMIT = 5
 
@@ -81,6 +81,31 @@ export function marketYesPercent(market: Market): number | null {
   }
   if (price === null || !isValidPriceMu(price)) return null
   return priceToPercent(price)
+}
+
+// Best ask the user would pay for a side in live mode: buy_yes_price_mu is the
+// best YES ask and buy_no_price_mu is the complement of the best YES bid (the
+// best NO ask), matching the prices OrderSheet charges. Mock markets have no
+// live best-ask field, so they intentionally return null rather than inventing
+// a multiplier from last price or midpoint.
+export function marketSideAskMu(market: Market, side: Side): number | null {
+  if (!market.live) return null
+  const ask = side === 'yes' ? market.live.buy_yes_price_mu : market.live.buy_no_price_mu
+  return ask !== null && isValidPriceMu(ask) ? ask : null
+}
+
+export function marketSideHasQuote(market: Market, side: Side): boolean {
+  if (market.live) return marketSideAskMu(market, side) !== null
+  const yesPrice = market.yes_price_mu
+  if (yesPrice === null) return false
+  const price = side === 'yes' ? yesPrice : 1000 - yesPrice
+  return isValidPriceMu(price)
+}
+
+export function marketSideMultiplier(market: Market, side: Side): string | null {
+  const ask = marketSideAskMu(market, side)
+  if (ask === null) return null
+  return `${(RETURN_PER_SHARE_MU / ask).toFixed(2)}x`
 }
 
 export function formatResolveDate(

@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { CalendarDays } from 'lucide-react'
 import { dictionary } from '../locales/dictionary'
 import { marketHorizon } from '../lib/horizon'
-import { formatResolveDate, marketYesPercent } from '../lib/hot'
+import {
+  formatResolveDate,
+  marketSideHasQuote,
+  marketSideMultiplier,
+  marketYesPercent,
+} from '../lib/hot'
 import { cn } from '../lib/utils'
-import type { Lang, Market } from '../types/market'
+import type { Lang, Market, Side } from '../types/market'
 import { ResolutionTrust } from './ResolutionTrust'
 
 const AUTO_ADVANCE_MS = 4_000
@@ -15,6 +20,8 @@ interface HotMarketsCarouselProps {
   markets: Market[]
   lang: Lang
   onOpen: (market: Market) => void
+  onForecast: (market: Market, side: Side) => void
+  paused?: boolean
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -38,7 +45,13 @@ function usePrefersReducedMotion(): boolean {
   return reduced
 }
 
-export function HotMarketsCarousel({ markets, lang, onOpen }: HotMarketsCarouselProps) {
+export function HotMarketsCarousel({
+  markets,
+  lang,
+  onOpen,
+  onForecast,
+  paused: externalPaused = false,
+}: HotMarketsCarouselProps) {
   const t = dictionary[lang]
   const reducedMotion = usePrefersReducedMotion()
   const trackRef = useRef<HTMLDivElement>(null)
@@ -48,7 +61,8 @@ export function HotMarketsCarousel({ markets, lang, onOpen }: HotMarketsCarousel
   const [active, setActive] = useState(0)
   const [hoverPaused, setHoverPaused] = useState(false)
   const [touchPaused, setTouchPaused] = useState(false)
-  const paused = hoverPaused || touchPaused
+  const [pressPaused, setPressPaused] = useState(false)
+  const paused = hoverPaused || touchPaused || pressPaused || externalPaused
 
   const scrollToCard = useCallback((index: number, behavior: ScrollBehavior) => {
     const track = trackRef.current
@@ -169,6 +183,13 @@ export function HotMarketsCarousel({ markets, lang, onOpen }: HotMarketsCarousel
               cardRefs.current[index] = element
             }}
             onOpen={() => onOpen(market)}
+            onForecastSide={(side) => onForecast(market, side)}
+            onPressStart={() => {
+              setPressPaused(true)
+            }}
+            onPressEnd={() => {
+              setPressPaused(false)
+            }}
           />
         ))}
       </div>
@@ -204,14 +225,49 @@ interface HotMarketCardProps {
   lang: Lang
   cardRef: (element: HTMLDivElement | null) => void
   onOpen: () => void
+  onForecastSide: (side: Side) => void
+  onPressStart: () => void
+  onPressEnd: () => void
 }
 
-function HotMarketCard({ market, lang, cardRef, onOpen }: HotMarketCardProps) {
+function HotMarketCard({
+  market,
+  lang,
+  cardRef,
+  onOpen,
+  onForecastSide,
+  onPressStart,
+  onPressEnd,
+}: HotMarketCardProps) {
   const t = dictionary[lang]
   const yesPercent = marketYesPercent(market)
   const noPercent = yesPercent === null ? null : 100 - yesPercent
   const bucketLabel = marketHorizon(market) === 'short' ? t.shortTerm : t.longTerm
   const resolveLabel = formatResolveDate(market, lang, t)
+  const yesHasQuote = marketSideHasQuote(market, 'yes')
+  const noHasQuote = marketSideHasQuote(market, 'no')
+  const yesMultiplier = marketSideMultiplier(market, 'yes')
+  const noMultiplier = marketSideMultiplier(market, 'no')
+  const yesButtonText = !yesHasQuote
+    ? `${t.yes} · ${t.hotNoQuote}`
+    : yesMultiplier
+      ? `${t.yes} · ${yesMultiplier}`
+      : yesPercent !== null
+        ? `${t.yes} · ${yesPercent}%`
+        : t.yes
+  const noButtonText = !noHasQuote
+    ? `${t.no} · ${t.hotNoQuote}`
+    : noMultiplier
+      ? `${t.no} · ${noMultiplier}`
+      : noPercent !== null
+        ? `${t.no} · ${noPercent}%`
+        : t.no
+  const yesAria = `${t.forecast}: ${t.yes} — ${market.question[lang]} — ${
+    !yesHasQuote ? t.hotNoQuote : (yesMultiplier ?? (yesPercent !== null ? `${yesPercent}%` : t.yes))
+  }`
+  const noAria = `${t.forecast}: ${t.no} — ${market.question[lang]} — ${
+    !noHasQuote ? t.hotNoQuote : (noMultiplier ?? (noPercent !== null ? `${noPercent}%` : t.no))
+  }`
 
   return (
     <div
@@ -255,33 +311,38 @@ function HotMarketCard({ market, lang, cardRef, onOpen }: HotMarketCardProps) {
               <span className="text-[12px] font-semibold text-ink-2">{t.chance}</span>
             </span>
 
-            <span
-              role="meter"
-              aria-label={`${yesPercent}% ${t.chance}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={yesPercent}
-              className="relative mt-2.5 block h-3.5 rounded-chip bg-well ring-1 ring-line"
-            >
+            <span className="mt-2.5 flex items-center gap-2.5">
               <span
-                aria-hidden="true"
-                className="absolute inset-0 block overflow-hidden rounded-chip"
+                role="meter"
+                aria-label={`${yesPercent}% ${t.chance}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={yesPercent}
+                className="relative block h-3.5 min-w-0 flex-1 rounded-chip bg-well ring-1 ring-line"
               >
                 <span
-                  className="absolute inset-y-0 left-0 block bg-yes"
-                  style={{ width: `${yesPercent}%` }}
-                />
+                  aria-hidden="true"
+                  className="absolute inset-0 block overflow-hidden rounded-chip"
+                >
+                  <span
+                    className="absolute inset-y-0 left-0 block bg-yes"
+                    style={{ width: `${yesPercent}%` }}
+                  />
+                  <span
+                    className="absolute inset-y-0 right-0 block bg-no/70"
+                    style={{ width: `${noPercent}%` }}
+                  />
+                  <span className="rope-stripe absolute inset-0 block" />
+                </span>
                 <span
-                  className="absolute inset-y-0 right-0 block bg-no/70"
-                  style={{ width: `${noPercent}%` }}
+                  aria-hidden="true"
+                  style={{ left: `${yesPercent}%` }}
+                  className="absolute top-1/2 block h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-night bg-gold shadow-glow-gold"
                 />
-                <span className="rope-stripe absolute inset-0 block" />
               </span>
-              <span
-                aria-hidden="true"
-                style={{ left: `${yesPercent}%` }}
-                className="absolute top-1/2 block h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-night bg-gold shadow-glow-gold"
-              />
+              <span className="inline-flex min-h-6 shrink-0 items-center rounded-chip border border-yes/40 bg-yes-soft px-2 py-1 font-display text-[11px] font-bold text-yes tabular-nums">
+                {t.yes} {yesPercent}%
+              </span>
             </span>
 
             <span className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-bold">
@@ -298,6 +359,57 @@ function HotMarketCard({ market, lang, cardRef, onOpen }: HotMarketCardProps) {
         )}
       </span>
       </button>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          disabled={!yesHasQuote}
+          onClick={(event) => {
+            event.stopPropagation()
+            onForecastSide('yes')
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation()
+            onPressStart()
+          }}
+          onPointerUp={onPressEnd}
+          onPointerCancel={onPressEnd}
+          onPointerLeave={onPressEnd}
+          aria-label={yesAria}
+          className={cn(
+            'flex min-h-12 touch-none items-center justify-center rounded-control border px-2 py-2 text-center font-display text-[12px] font-bold leading-tight transition duration-150',
+            yesHasQuote
+              ? 'border-yes bg-yes-soft text-yes active:border-yes-press active:bg-yes-press active:text-on-yes'
+              : 'cursor-not-allowed border-line bg-inset text-ink-3',
+          )}
+        >
+          <span className="min-w-0 break-words">{yesButtonText}</span>
+        </button>
+        <button
+          type="button"
+          disabled={!noHasQuote}
+          onClick={(event) => {
+            event.stopPropagation()
+            onForecastSide('no')
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation()
+            onPressStart()
+          }}
+          onPointerUp={onPressEnd}
+          onPointerCancel={onPressEnd}
+          onPointerLeave={onPressEnd}
+          aria-label={noAria}
+          className={cn(
+            'flex min-h-12 touch-none items-center justify-center rounded-control border px-2 py-2 text-center font-display text-[12px] font-bold leading-tight transition duration-150',
+            noHasQuote
+              ? 'border-no bg-no-soft text-no active:border-no-press active:bg-no-press active:text-on-no'
+              : 'cursor-not-allowed border-line bg-inset text-ink-3',
+          )}
+        >
+          <span className="min-w-0 break-words">{noButtonText}</span>
+        </button>
+      </div>
 
       <div className="mt-3">
         <ResolutionTrust market={market} lang={lang} />

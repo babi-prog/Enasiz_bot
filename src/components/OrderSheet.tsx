@@ -23,7 +23,7 @@ import { ResolutionTrust } from './ResolutionTrust'
 
 interface OrderSheetProps {
   market: Market | null
-  initialSide: Side | null
+  initialSide?: Side | null
   initialPoints?: string
   lang: Lang
   balanceMu: number | null
@@ -65,7 +65,7 @@ export function OrderSheet(props: OrderSheetProps) {
 
 function OrderSheetContent({
   market,
-  initialSide,
+  initialSide = null,
   initialPoints = '100',
   lang,
   balanceMu,
