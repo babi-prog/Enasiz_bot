@@ -7,6 +7,7 @@ import { HotMarketsCarousel } from './components/HotMarketsCarousel'
 import { LivePortfolio } from './components/LivePortfolio'
 import { LiveStatus } from './components/LiveStatus'
 import { MarketCard } from './components/MarketCard'
+import { MarketSearch } from './components/MarketSearch'
 import { OrderSheet } from './components/OrderSheet'
 import { Portfolio } from './components/Portfolio'
 import { PortfolioStats } from './components/PortfolioStats'
@@ -93,6 +94,7 @@ function App() {
   const nowMinute = useMinuteNow()
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [horizon, setHorizon] = useState<HorizonFilter>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [view, setView] = useState<View>('markets')
   const [adminOpen, setAdminOpen] = useState(false)
   const [suggestOpen, setSuggestOpen] = useState(false)
@@ -389,6 +391,15 @@ function App() {
     isMock && category !== 'trending'
       ? [...filteredMarkets].sort((first, second) => Number(second.featured) - Number(first.featured))
       : filteredMarkets
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const hasSearch = normalizedQuery.length > 0
+  const visibleMarkets = hasSearch
+    ? orderedMarkets.filter((market) => {
+        const en = market.question.en.toLowerCase()
+        const am = market.question.am.toLowerCase()
+        return en.includes(normalizedQuery) || am.includes(normalizedQuery)
+      })
+    : orderedMarkets
   const hotMarkets = rankHotMarkets(frameMarkets)
   const openMarketCount = frameMarkets.filter(isOpenMarket).length
   const heroOpenForecasts = isLive
@@ -407,6 +418,32 @@ function App() {
           .reduce((total, market) => total + Math.max(0, market.live?.collateral_mu ?? 0), 0)
       : null
 
+  const emptyMarketsState = hasSearch ? (
+    <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-8 text-center">
+      <p className="font-display text-[17px] font-semibold text-ink-2">{t.searchNoResultsTitle}</p>
+      <p className="mt-2 break-words text-[13px] font-medium leading-relaxed text-ink-3">
+        {t.searchNoResultsBody.replace('{query}', searchQuery.trim())}
+      </p>
+      {isLive && live.data && (
+        <button
+          type="button"
+          onClick={() => {
+            haptic('select')
+            setSuggestOpen(true)
+          }}
+          className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-gold px-4 font-display text-[13px] font-bold text-on-gold shadow-glow-gold transition duration-150 active:bg-gold-press"
+        >
+          <Lightbulb aria-hidden="true" className="h-4 w-4" strokeWidth={2.2} />
+          {t.suggestEntry}
+        </button>
+      )}
+    </div>
+  ) : (
+    <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
+      <p className="font-display text-[17px] font-semibold text-ink-2">{t.noMarkets}</p>
+    </div>
+  )
+
   const marketsContent = isLive ? (
     live.loading && !live.data ? (
       <LiveStatus lang={lang} kind="loading" />
@@ -420,13 +457,11 @@ function App() {
         }}
       />
     ) : live.data ? (
-      orderedMarkets.length === 0 ? (
-        <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
-          <p className="font-display text-[17px] font-semibold text-ink-2">{t.noMarkets}</p>
-        </div>
+      visibleMarkets.length === 0 ? (
+        emptyMarketsState
       ) : (
         <div className="mt-4 space-y-4">
-          {orderedMarkets.map((market) => (
+          {visibleMarkets.map((market) => (
             <MarketCard
               key={market.id}
               market={market}
@@ -451,13 +486,11 @@ function App() {
           setMockMarketsAttempt((attempt) => attempt + 1)
         }}
       />
-    ) : orderedMarkets.length === 0 ? (
-      <div className="mt-4 rounded-card border border-dashed border-line-strong bg-card px-6 py-10 text-center">
-        <p className="font-display text-[17px] font-semibold text-ink-2">{t.noMarkets}</p>
-      </div>
+    ) : visibleMarkets.length === 0 ? (
+      emptyMarketsState
     ) : (
       <div className="mt-4 space-y-4">
-        {orderedMarkets.map((market) => (
+        {visibleMarkets.map((market) => (
           <MarketCard
             key={market.id}
             market={market}
@@ -775,6 +808,14 @@ function App() {
                 </section>
               )}
 
+              <MarketSearch
+                lang={lang}
+                query={searchQuery}
+                onQueryChange={setSearchQuery}
+                trending={hotMarkets}
+                onOpen={handleOpenMarket}
+              />
+
               <section aria-labelledby="all-forecasts-heading" className="mt-5">
                 <h2
                   id="all-forecasts-heading"
@@ -817,7 +858,7 @@ function App() {
                 })}
               </div>
 
-              {isLive && live.data && (
+              {isLive && live.data && !(hasSearch && visibleMarkets.length === 0) && (
                 <button
                   type="button"
                   onClick={() => {

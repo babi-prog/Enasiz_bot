@@ -174,6 +174,13 @@ const en = {
   closingIn: 'Closes in {time}',
   closingHoursMinutes: '{h}h {m}m',
   closingMinutes: '{m}m',
+  searchLabel: 'Search forecasts',
+  searchPlaceholder: 'Search forecasts by question',
+  searchClear: 'Clear search',
+  searchTrendingLabel: 'Trending forecasts',
+  searchNoResultsTitle: 'No matching forecasts',
+  searchNoResultsBody:
+    'No open question matches “{query}”. You can suggest a forecast for review.',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -355,5 +362,12 @@ const am: Record<DictKey, string> = {
   closingIn: 'በ{time} ውስጥ ይዘጋል',
   closingHoursMinutes: '{h} ሰዓት {m} ደቂቃ',
   closingMinutes: '{m} ደቂቃ',
+  searchLabel: 'ትንበያዎችን ይፈልጉ',
+  searchPlaceholder: 'ትንበያዎችን በጥያቄ ይፈልጉ',
+  searchClear: 'ፍለጋን አጥፋ',
+  searchTrendingLabel: 'አዝማሚያ ያላቸው ትንበያዎች',
+  searchNoResultsTitle: 'ተዛማጅ ትንበያ አልተገኘም',
+  searchNoResultsBody:
+    'ከ“{query}” ጋር የሚዛመድ ክፍት ጥያቄ የለም። ለግምገማ ትንበያ ማቅረብ ይችላሉ።',
 }
 export const dictionary = { en, am }
