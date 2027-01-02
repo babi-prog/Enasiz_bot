@@ -12,6 +12,11 @@ import { useMinuteNow } from '../lib/closingSoon'
 import { useMarketHistory } from '../lib/useMarketHistory'
 import { dictionary } from '../locales/dictionary'
 import {
+  computeOrderImpact,
+  formatMuAsPoints,
+  marketBestAskQuantity,
+} from '../lib/orderImpact'
+import {
   cn,
   complementPrice,
   formatExactMu,
@@ -113,6 +118,14 @@ function OrderSheetContent({
   const budgetMu = pointsValid ? pointsValue * MU_PER_POINT : 0
   const quote =
     side !== null && pointsValid && priceMu !== null ? quoteForecast(budgetMu, priceMu) : null
+  const askQty =
+    side !== null && pointsValid && priceMu !== null
+      ? marketBestAskQuantity(market, side, priceMu)
+      : null
+  const impact =
+    side !== null && pointsValid && priceMu !== null && budgetMu > 0
+      ? computeOrderImpact(budgetMu, priceMu, askQty)
+      : null
   const tooSmall = side !== null && pointsValid && priceMu !== null && quote === null
   const tooManyShares =
     live !== undefined && quote !== null && quote.shares > MAX_LIVE_SHARES
@@ -134,6 +147,7 @@ function OrderSheetContent({
                 : null
   const canConfirm =
     side !== null && quote !== null && errorMessage === null && balanceMu !== null
+  const impactBlocked = errorMessage !== null
 
   useEffect(() => {
     if (!submitting) confirmLockedRef.current = false
@@ -499,51 +513,87 @@ function OrderSheetContent({
             </div>
           </div>
 
-          <div className="mt-4 rounded-card border border-line bg-inset p-3">
-            <dl className="space-y-2.5 text-[13px]">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-ink-2">{t.price}</dt>
-                <dd className="ml-auto whitespace-nowrap font-display font-bold text-ink tabular-nums">
-                  {priceMu === null ? '—' : money(priceMu)}
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-ink-2">{t.shares}</dt>
-                <dd className="ml-auto font-semibold text-ink tabular-nums">
-                  {quote ? formatInt(quote.shares) : '—'}
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-ink-2">{t.cost}</dt>
-                <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
-                  {quote ? money(quote.cost_mu) : '—'}
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <dt className="text-ink-2">{t.remainder}</dt>
-                <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
-                  {quote ? money(quote.remainder_mu) : '—'}
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2.5">
-                <dt className="font-semibold text-ink">{t.returnedIfCorrect}</dt>
-                <dd className="ml-auto whitespace-nowrap font-display text-[15px] font-bold text-success tabular-nums">
-                  {quote ? money(quote.return_mu) : '—'}
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-control border border-success/40 bg-success-soft px-3 py-2.5">
-                <dt className="font-semibold text-ink">{t.net}</dt>
-                <dd
-                  className={cn(
-                    'ml-auto whitespace-nowrap font-display text-[15px] font-bold tabular-nums',
-                    quote ? 'text-success' : 'text-ink-2',
-                  )}
-                >
-                  {quote ? `+${formatInt(quote.profit_mu)} mu` : '—'}
-                </dd>
-              </div>
-            </dl>
-          </div>
+          {marketOpen && impact !== null && (
+            <div className="mt-4 rounded-card border border-line bg-inset p-3">
+              <div className="text-[12px] font-bold text-ink-2">{t.impactPreview}</div>
+              <dl className="mt-2 space-y-2 text-[13px]">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <dt className="text-ink-2">
+                    {t.impactCurrentPrice}
+                    <span className="mt-0.5 block text-[10px] font-medium leading-snug text-ink-3">
+                      {t.impactCurrentPriceNote}
+                    </span>
+                  </dt>
+                  <dd className="ml-auto whitespace-nowrap font-display font-bold text-ink tabular-nums">
+                    {impact.impliedPercent}%
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <dt className="text-ink-2">{t.impactShares}</dt>
+                  <dd className="ml-auto font-semibold text-ink tabular-nums">
+                    {impact.belowOneShare ? '0' : formatInt(impact.shares)}
+                  </dd>
+                </div>
+                {!impact.belowOneShare && (
+                  <>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <dt className="text-ink-2">{t.cost}</dt>
+                      <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
+                        {money(impact.costMu)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <dt className="text-ink-2">{t.remainder}</dt>
+                      <dd className="ml-auto whitespace-nowrap font-semibold text-ink tabular-nums">
+                        {money(impact.remainderMu)}
+                      </dd>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2">
+                      <dt className="font-semibold text-ink">{t.returnedIfCorrect}</dt>
+                      <dd
+                        className={cn(
+                          'ml-auto whitespace-nowrap font-display text-[15px] font-bold tabular-nums',
+                          impactBlocked ? 'text-ink-2' : 'text-success',
+                        )}
+                      >
+                        {`${formatMuAsPoints(impact.payoutMu)} ${t.points}`}
+                      </dd>
+                    </div>
+                    <div
+                      className={cn(
+                        'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-control border px-3 py-2',
+                        impactBlocked
+                          ? 'border-line bg-card'
+                          : 'border-success/40 bg-success-soft',
+                      )}
+                    >
+                      <dt className="font-semibold text-ink">{t.net}</dt>
+                      <dd
+                        className={cn(
+                          'ml-auto whitespace-nowrap font-display text-[15px] font-bold tabular-nums',
+                          impactBlocked ? 'text-ink-2' : 'text-success',
+                        )}
+                      >
+                        {`+${formatMuAsPoints(impact.profitMu)} ${t.points}`}
+                      </dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+              {impact.belowOneShare && (
+                <p className="mt-2.5 rounded-control border border-warning bg-warning-soft px-2.5 py-2 text-[11px] font-semibold leading-snug text-ink">
+                  {t.tooSmall}
+                </p>
+              )}
+              {impact.depthShortfall !== null && impact.askQty !== null && (
+                <p className="mt-2.5 rounded-control border border-warning bg-warning-soft px-2.5 py-2 text-[11px] font-semibold leading-snug text-ink">
+                  {t.impactDepth
+                    .replace('{available}', formatInt(impact.askQty))
+                    .replace('{remaining}', formatInt(impact.depthShortfall))}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="mt-4">
             <ResolutionTrust market={market} lang={lang} defaultOpen />

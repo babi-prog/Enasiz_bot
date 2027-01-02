@@ -191,6 +191,12 @@ const en = {
   rangeAll: 'ALL',
   chartNow: 'Now',
   sparklineLabel: '24h YES probability trend',
+  impactPreview: 'Impact preview',
+  impactCurrentPrice: 'Current price',
+  impactCurrentPriceNote: 'Current price is not a promise.',
+  impactShares: 'Shares received',
+  impactDepth:
+    'Only {available} shares sit at this price. The remaining {remaining} shares stay as an open order at this price and may fill later at this price or better, or not fill.',
 }
 export type DictKey = keyof typeof en
 // Amharic strings below are machine-drafted and flagged for native review before release.
@@ -389,5 +395,11 @@ const am: Record<DictKey, string> = {
   rangeAll: 'ሁሉም',
   chartNow: 'አሁን',
   sparklineLabel: 'የ24 ሰዓት የ«አዎ» ዕድል አዝማሚያ',
+  impactPreview: 'የተጽዕኖ ቅድመ እይታ',
+  impactCurrentPrice: 'የአሁኑ ዋጋ',
+  impactCurrentPriceNote: 'የአሁኑ ዋጋ ቃል ኪዳን አይደለም።',
+  impactShares: 'የሚያገኟቸው ድርሻዎች',
+  impactDepth:
+    'በዚህ ዋጋ ላይ {available} ድርሻዎች ብቻ አሉ። ቀሪዎቹ {remaining} ድርሻዎች በዚህ ዋጋ ላይ ክፍት ትእዛዝ ሆነው ይቆያሉ፣ በኋላም በዚህ ዋጋ ወይም በተሻለ ዋጋ ሊሞሉ ይችላሉ፣ ወይም ላይሞሉ ይችላሉ።',
 }
 export const dictionary = { en, am }
