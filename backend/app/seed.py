@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from .config import load_settings
 from .db import DbConnection, ensure_seed_schema_tx, init_schema, run_tx
@@ -24,6 +25,21 @@ class SeedMarket:
     fallback_source: str
     resolve_at: str
     category: str
+
+
+@dataclass(frozen=True)
+class SlateMarket:
+    question: str
+    resolution_source: str
+    fallback_source: str
+    resolve_at_addis: str
+    category: str
+
+
+def _addis_to_utc_text(value: str) -> str:
+    """Convert an Addis (EAT, UTC+3, no DST) wall time to UTC storage text."""
+    local = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
+    return (local - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 SEED_MARKETS: tuple[SeedMarket, ...] = (
@@ -58,6 +74,68 @@ SEED_MARKETS: tuple[SeedMarket, ...] = (
         fallback_source="Manual review by demo operator",
         resolve_at="2027-12-31 00:00:00",
         category="tech",
+    ),
+)
+
+# Slate resolve dates are Addis time (EAT, UTC+3, no DST), copied verbatim and
+# converted to UTC at insert. Arsenal (2 Jan 18:00 EAT kick-off, resolves 21:00
+# EAT) is inserted even if the seed runs after kick-off; babi resolves manually.
+SLATE_MARKETS: tuple[SlateMarket, ...] = (
+    SlateMarket(
+        question="Will Arsenal beat Ipswich Town by 3 or more goals on Saturday 2 January?",
+        resolution_source="Premier League official result (kick-off 18:00 Addis)",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-01-02 21:00:00",
+        category="sports",
+    ),
+    SlateMarket(
+        question="Will Manchester City beat Tottenham Hotspur on Sunday 3 January?",
+        resolution_source="Premier League official result (kick-off 19:30 Addis)",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-01-03 22:00:00",
+        category="sports",
+    ),
+    SlateMarket(
+        question="Will the enasiz demo group reach 10 forecasters by Friday 8 January?",
+        resolution_source="enasiz admin account count",
+        fallback_source="manual count by demo operator",
+        resolve_at_addis="2027-01-08 21:00:00",
+        category="tech",
+    ),
+    SlateMarket(
+        question="Will total forecasts placed on enasiz pass 50 by Friday 8 January?",
+        resolution_source="enasiz admin forecast count",
+        fallback_source="manual count by demo operator",
+        resolve_at_addis="2027-01-08 21:00:00",
+        category="tech",
+    ),
+    SlateMarket(
+        question="Will Addis Ababa get rain on Sunday 10 January?",
+        resolution_source="National Meteorology Agency daily report",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-01-11 09:00:00",
+        category="weather",
+    ),
+    SlateMarket(
+        question="Will Chelsea beat Newcastle United on Sunday 3 January?",
+        resolution_source="Premier League official result (kick-off 17:00 Addis)",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-01-03 20:00:00",
+        category="sports",
+    ),
+    SlateMarket(
+        question="Will an Ethiopian athlete win a 2027 Boston Marathon title?",
+        resolution_source="Boston Marathon official results",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-04-20 21:00:00",
+        category="sports",
+    ),
+    SlateMarket(
+        question="Will the 2027 Grade 12 national exam pass rate exceed 10%?",
+        resolution_source="Ministry of Education official announcement",
+        fallback_source="manual review by demo operator",
+        resolve_at_addis="2027-09-30 21:00:00",
+        category="exams",
     ),
 )
 
@@ -133,12 +211,46 @@ def seed_demo_markets(db_path: str | None = None) -> dict[str, object]:
                 )
             by_key[spec.key] = market_to_dict(row)
 
+        slate_created_ids: list[int] = []
+        slate_skipped_ids: list[int] = []
+        slate_markets: list[dict[str, object]] = []
+        for slate in SLATE_MARKETS:
+            row = conn.execute(
+                "SELECT * FROM markets WHERE question = ? ORDER BY id LIMIT 1",
+                (slate.question,),
+            ).fetchone()
+            if row is not None:
+                # Exact-question idempotency: never duplicate or modify existing rows.
+                slate_skipped_ids.append(int(row["id"]))
+                slate_markets.append(market_to_dict(row))
+                continue
+            row = conn.execute(
+                "INSERT INTO markets(question, resolution_source, fallback_source, "
+                "resolve_at, category) VALUES (?, ?, ?, ?, ?) RETURNING *",
+                (
+                    slate.question,
+                    slate.resolution_source,
+                    slate.fallback_source,
+                    _addis_to_utc_text(slate.resolve_at_addis),
+                    slate.category,
+                ),
+            ).fetchone()
+            slate_created_ids.append(int(row["id"]))
+            slate_markets.append(market_to_dict(row))
+
         markets = [by_key[spec.key] for spec in SEED_MARKETS]
         return {
             "created_market_ids": created_ids,
             "existing_market_ids": existing_ids,
             "markets": markets,
             "mm_quoting": True,
+            "slate_created_ids": slate_created_ids,
+            "slate_skipped_ids": slate_skipped_ids,
+            "slate_markets": slate_markets,
+            "created_count": len(created_ids) + len(slate_created_ids),
+            "skipped_count": len(existing_ids) + len(slate_skipped_ids),
+            "slate_created_count": len(slate_created_ids),
+            "slate_skipped_count": len(slate_skipped_ids),
         }
 
     return run_tx(_do, db_path=path)

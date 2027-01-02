@@ -65,13 +65,14 @@ def _init_base(db_path: str | None) -> None:
 def _build_parity_dataset(db_path: str | None) -> None:
     """Deterministic same rows in both modes, with fixed timestamps and IDs."""
     _init_base(db_path)
-    seed.seed_demo_markets(db_path)
+    seeded = seed.seed_demo_markets(db_path)
+    assert seeded["created_count"] == 11
 
     def _do(conn) -> None:
-        for index, mid in enumerate((1, 2, 3, 4), start=1):
+        for index, mid in enumerate(range(1, 12), start=1):
             conn.execute(
                 "UPDATE markets SET created_at = ? WHERE id = ?",
-                (f"2027-01-01 00:00:0{index}", mid),
+                (f"2027-01-01 00:00:{index:02d}", mid),
             )
 
         a = int(
@@ -120,7 +121,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
                     ).fetchone()[0]
                 )
             )
-        assert market_ids == [5, 6, 7, 8]
+        assert market_ids == [12, 13, 14, 15]
 
         ledger_rows = [
             (a, 1_000_000, "GRANT", "grant:1", "2027-01-01 00:00:10"),
@@ -148,7 +149,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
         order_rows = [
             (
                 a,
-                5,
+                12,
                 "open-bid",
                 "YES",
                 "BUY",
@@ -162,7 +163,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
             ),
             (
                 a,
-                6,
+                13,
                 "trade-a",
                 "YES",
                 "BUY",
@@ -176,7 +177,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
             ),
             (
                 b,
-                6,
+                13,
                 "trade-b",
                 "NO",
                 "BUY",
@@ -190,7 +191,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
             ),
             (
                 a,
-                7,
+                14,
                 "res-a",
                 "YES",
                 "BUY",
@@ -204,7 +205,7 @@ def _build_parity_dataset(db_path: str | None) -> None:
             ),
             (
                 b,
-                7,
+                14,
                 "res-b",
                 "NO",
                 "BUY",
@@ -234,17 +235,17 @@ def _build_parity_dataset(db_path: str | None) -> None:
         conn.execute(
             "INSERT INTO positions(account_id, market_id, yes_qty, no_qty, reserved_yes, "
             "reserved_no) VALUES (?, ?, ?, ?, ?, ?)",
-            (a, 6, 3, 0, 0, 0),
+            (a, 13, 3, 0, 0, 0),
         )
         conn.execute(
             "INSERT INTO positions(account_id, market_id, yes_qty, no_qty, reserved_yes, "
             "reserved_no) VALUES (?, ?, ?, ?, ?, ?)",
-            (b, 6, 0, 3, 0, 0),
+            (b, 13, 0, 3, 0, 0),
         )
 
         trade_rows = [
-            (6, 2, 3, 3, 400, "MINT", "2027-01-03 00:00:06"),
-            (7, 4, 5, 2, 300, "MINT", "2027-01-03 00:00:07"),
+            (13, 2, 3, 3, 400, "MINT", "2027-01-03 00:00:06"),
+            (14, 4, 5, 2, 300, "MINT", "2027-01-03 00:00:07"),
         ]
         trade_ids = []
         for row in trade_rows:
@@ -275,9 +276,9 @@ def _collect_reads(db_path: str) -> dict[str, tuple[int, str]]:
         headers_b = _auth(2)
         for path in (
             "/api/markets",
-            "/api/markets/5",
-            "/api/markets/5/book",
-            "/api/markets/6/book",
+            "/api/markets/12",
+            "/api/markets/12/book",
+            "/api/markets/13/book",
             "/api/me/dashboard",
             "/api/me/portfolio",
             "/api/me/positions",
@@ -462,7 +463,7 @@ def test_seed_concurrent_processes_sqlite(tmp_path: Path) -> None:
     _assert_seed_process_results(results)
     conn = db.connect(db_path)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0] == 11
         assert conn.execute("SELECT COUNT(*) FROM seed_markers").fetchone()[0] == 4
         assert (
             conn.execute("SELECT COUNT(DISTINCT seed_key) FROM seed_markers").fetchone()[0]
@@ -485,7 +486,7 @@ def test_postgres_seed_concurrent_processes(pg_schema: str) -> None:
                 conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0]
             )
         )
-        == 4
+        == 11
     )
     assert (
         db.run_read(
@@ -559,7 +560,7 @@ def test_seed_http_concurrent_no_500_both_modes(
                 conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0]
             )
         )
-        == 4
+        == 11
     )
     assert (
         db.run_read(
@@ -655,9 +656,10 @@ def _local_proof_round(
             )
             assert seeded.status_code == 200, seeded.text
             assert len(seeded.json()["created_market_ids"]) == 4
+            assert seeded.json()["created_count"] == 11
             aid, token = run_load.login(base, telegram_id)
             markets = client.get("/api/markets").json()
-            assert len(markets) == 4
+            assert len(markets) == 11
             mid = int(markets[0]["id"])
             payload = {
                 "account_id": aid,
@@ -689,7 +691,7 @@ def _local_proof_round(
             assert health["db_ok"] is True
             aid2, token2 = run_load.login(base2, telegram_id)
             markets = client.get("/api/markets").json()
-            assert len(markets) == 4
+            assert len(markets) == 11
             headers = {"Authorization": f"Bearer {token2}"}
             portfolio = client.get("/api/me/portfolio", headers=headers)
             assert portfolio.status_code == 200, portfolio.text

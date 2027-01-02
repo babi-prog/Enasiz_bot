@@ -144,6 +144,10 @@ def test_admin_seed_is_idempotent_and_mm_bot_quotes_seeded_markets(
         assert body1["existing_market_ids"] == []
         assert len(body1["markets"]) == 4
         assert body1["mm_quoting"] is True
+        assert body1["created_count"] == 11
+        assert body1["skipped_count"] == 1
+        assert body1["slate_created_count"] == 7
+        assert body1["slate_skipped_count"] == 1
         assert not BANNED.search(first.text)
 
         second = client.post("/api/admin/seed", headers={"X-Admin-Key": ADMIN})
@@ -151,13 +155,20 @@ def test_admin_seed_is_idempotent_and_mm_bot_quotes_seeded_markets(
         body2 = second.json()
         assert body2["created_market_ids"] == []
         assert body2["existing_market_ids"] == body1["created_market_ids"]
+        assert body2["created_count"] == 0
+        assert body2["skipped_count"] == 12
+        assert body2["slate_created_count"] == 0
+        assert body2["slate_skipped_count"] == 8
         assert [m["id"] for m in body2["markets"]] == [
             m["id"] for m in body1["markets"]
+        ]
+        assert [m["id"] for m in body2["slate_markets"]] == [
+            m["id"] for m in body1["slate_markets"]
         ]
 
         listed = client.get("/api/markets")
         assert listed.status_code == 200
-        assert len(listed.json()) == 4
+        assert len(listed.json()) == 11
         assert not BANNED.search(listed.text)
 
         def all_bot_quoted():
@@ -201,6 +212,8 @@ def test_seed_cli_is_idempotent(tmp_path: Path) -> None:
     body1 = json.loads(first.stdout)
     assert len(body1["created_market_ids"]) == 4
     assert body1["existing_market_ids"] == []
+    assert body1["created_count"] == 11
+    assert body1["slate_created_count"] == 7
     assert not BANNED.search(first.stdout)
 
     second = subprocess.run(
@@ -210,10 +223,12 @@ def test_seed_cli_is_idempotent(tmp_path: Path) -> None:
     body2 = json.loads(second.stdout)
     assert body2["created_market_ids"] == []
     assert body2["existing_market_ids"] == body1["created_market_ids"]
+    assert body2["created_count"] == 0
+    assert body2["skipped_count"] == 12
 
     conn = connect(db_path)
     try:
-        assert conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0] == 4
+        assert conn.execute("SELECT COUNT(*) FROM markets").fetchone()[0] == 11
         assert conn.execute("SELECT COUNT(*) FROM seed_markers").fetchone()[0] == 4
     finally:
         conn.close()

@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             assert seeded.status_code == 200, seeded.text
             markets = client.get("/api/markets").json()
-            assert len(markets) == 4
+            assert len(markets) == 11
 
             users: list[tuple[int, str]] = []
             for i in range(USERS):

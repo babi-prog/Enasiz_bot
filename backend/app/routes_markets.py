@@ -96,9 +96,12 @@ def register_market_routes(app: FastAPI) -> None:
         result = await asyncio.to_thread(seed.seed_demo_markets, cfg.db_path)
         matcher = request.app.state.matcher
         if matcher is not None:
-            for market in result["markets"]:
-                if market["status"] == "OPEN":
-                    matcher.schedule_requote(int(market["id"]))
+            requoted: set[int] = set()
+            for market in [*result["markets"], *result["slate_markets"]]:
+                market_id = int(market["id"])
+                if market["status"] == "OPEN" and market_id not in requoted:
+                    requoted.add(market_id)
+                    matcher.schedule_requote(market_id)
         return JSONResponse(status_code=200, content=result)
 
     @router.post("/admin/markets")
